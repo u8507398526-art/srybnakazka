@@ -361,8 +361,16 @@ export const STOREFRONT_I18N: Record<
     copyBtn: string;
     copiedBtn: string;
     floatingTgLabel: string;
+    countdownLabel: string;
+    countdownDaysShort: string;
+    countdownHoursShort: string;
+    countdownMinutesShort: string;
+    countdownHolidayText: string;
     thankTitle: string;
     thankSub: string;
+    thankSendReceiptBtn: string;
+    thankSendReceiptHint: string;
+    thankReceiptPrefill: (orderNo: string, childName: string, total: number, currency: string) => string;
     thankNewOrder: string;
     thankOrderNo: string;
     thankChild: string;
@@ -534,9 +542,18 @@ export const STOREFRONT_I18N: Record<
     copyBtn: 'Скопіювати',
     copiedBtn: 'Скопійовано!',
     floatingTgLabel: 'Написати в Telegram',
+    countdownLabel: 'До Нового року:',
+    countdownDaysShort: 'дн.',
+    countdownHoursShort: 'год.',
+    countdownMinutesShort: 'хв.',
+    countdownHolidayText: 'З Новим роком!',
     thankTitle: 'Дякуємо! Ми зв’яжемося з вами',
     thankSub:
       'Ваше замовлення успішно збережено. Найближчим часом ми напишемо вам на пошту або в Telegram для підтвердження деталей.',
+    thankSendReceiptBtn: 'Надіслати чек про оплату в Telegram',
+    thankSendReceiptHint: 'Відкриє чат з уже заповненим номером замовлення — залишиться лише прикріпити скриншот',
+    thankReceiptPrefill: (orderNo, childName, total, currency) =>
+      `Вітаю! Оплатив(ла) замовлення ${orderNo} для ${childName} (${total} ${currency}). Надсилаю скриншот оплати 🎄`,
     thankNewOrder: 'Оформити ще одне привітання',
     thankOrderNo: 'Номер замовлення',
     thankChild: 'Для дитини',
@@ -749,9 +766,18 @@ export const STOREFRONT_I18N: Record<
     copyBtn: 'Скопировать',
     copiedBtn: 'Скопировано!',
     floatingTgLabel: 'Написать в Telegram',
+    countdownLabel: 'До Нового года:',
+    countdownDaysShort: 'дн.',
+    countdownHoursShort: 'ч.',
+    countdownMinutesShort: 'мин.',
+    countdownHolidayText: 'С Новым годом!',
     thankTitle: 'Спасибо! Мы свяжемся с вами',
     thankSub:
       'Ваш заказ успешно сохранён. В ближайшее время мы напишем вам на почту или в Telegram для подтверждения деталей.',
+    thankSendReceiptBtn: 'Отправить чек оплаты в Telegram',
+    thankSendReceiptHint: 'Откроет чат с уже готовым номером заказа — останется только прикрепить скриншот',
+    thankReceiptPrefill: (orderNo, childName, total, currency) =>
+      `Здравствуйте! Оплатил(а) заказ ${orderNo} для ${childName} (${total} ${currency}). Отправляю скриншот оплаты 🎄`,
     thankNewOrder: 'Оформить ещё одно поздравление',
     thankOrderNo: 'Номер заказа',
     thankChild: 'Для ребёнка',

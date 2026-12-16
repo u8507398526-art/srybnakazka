@@ -55,6 +55,71 @@ interface CompletedOrderSummary {
 
 const LETTER_TILTS = [-4, 3, -2.5, 4, -3.5, 2.5, -3, 3.5];
 
+function buildSafeTelegramUrl(
+  rawUrl?: string,
+  rawHandle?: string,
+  prefillText?: string,
+): string | null {
+  const candidates = [rawUrl?.trim() || '', rawHandle?.trim() || ''];
+  let baseUrl: URL | null = null;
+
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    if (candidate.startsWith('@')) {
+      const username = candidate.slice(1).replace(/[^a-zA-Z0-9_]/g, '');
+      if (username.length >= 3) {
+        baseUrl = new URL(`https://t.me/${username}`);
+        break;
+      }
+      continue;
+    }
+    if (/^[a-zA-Z0-9_]{4,32}$/.test(candidate)) {
+      baseUrl = new URL(`https://t.me/${candidate}`);
+      break;
+    }
+    try {
+      const parsed = new URL(candidate);
+      const host = parsed.hostname.toLowerCase();
+      if (
+        (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+        (host === 't.me' || host === 'telegram.me' || host === 'www.t.me')
+      ) {
+        baseUrl = new URL(`https://${host}${parsed.pathname}`);
+        break;
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  }
+
+  if (!baseUrl) return null;
+  if (prefillText && prefillText.trim()) {
+    baseUrl.searchParams.set('text', prefillText.trim());
+  }
+  return baseUrl.toString();
+}
+
+function getNewYearCountdown(now: Date): {
+  isHoliday: boolean;
+  days: number;
+  hours: number;
+  minutes: number;
+} {
+  const month = now.getMonth(); // 0 = Jan
+  const dayOfMonth = now.getDate();
+  if (month === 0 && dayOfMonth <= 7) {
+    return { isHoliday: true, days: 0, hours: 0, minutes: 0 };
+  }
+  const targetYear = now.getFullYear() + 1;
+  const target = new Date(targetYear, 0, 1, 0, 0, 0, 0);
+  const diffMs = Math.max(0, target.getTime() - now.getTime());
+  const totalMinutes = Math.floor(diffMs / 60000);
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const minutes = totalMinutes % 60;
+  return { isHoliday: false, days, hours, minutes };
+}
+
 function BouncyCartoonWords({
   text,
   startIndex = 0,
@@ -244,6 +309,20 @@ export function Storefront({
     document.documentElement.lang = lang;
     document.title = t.pageTitle;
   }, [lang, t.pageTitle]);
+
+  // Subtle New Year countdown (updates once per minute)
+  const [countdown, setCountdown] = useState(() => getNewYearCountdown(new Date()));
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setCountdown(getNewYearCountdown(new Date()));
+    }, 60000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const safeTelegramChatUrl = useMemo(
+    () => buildSafeTelegramUrl(settings.telegramUrl, settings.telegramHandle),
+    [settings.telegramUrl, settings.telegramHandle],
+  );
 
   // Snowfall canvas animation
   useEffect(() => {
@@ -917,6 +996,32 @@ export function Storefront({
         photos,
       );
 
+      // Instant Telegram notification via Vercel Serverless Function (/api/notify-telegram)
+      try {
+        await fetch('/api/notify-telegram', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            orderNumber,
+            childName: childName.trim(),
+            childVocative: childVocative.trim(),
+            childAge: ageNum,
+            scenarioTitle,
+            heroesNames,
+            language: lang,
+            paymentRegion,
+            totalPrice: pricing.total,
+            currency: activeCurrency,
+            customerContact: customerContact.trim(),
+            customerEmail: customerEmail.trim(),
+            photoCount: photos.length,
+            wishes: wishes.trim(),
+          }),
+        });
+      } catch {
+        // Non-blocking: order is already saved safely in Firestore CRM
+      }
+
       // Optional Formspree email copy if configured in Admin Settings
       if (
         settings.formspreeEndpoint &&
@@ -1043,12 +1148,30 @@ export function Storefront({
         <section className="pt-6 pb-12 md:pt-8 md:pb-16">
           <div className="max-w-[1160px] mx-auto px-5 md:px-7">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-              <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-[#9eb2d4]">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-sm font-semibold text-[#9eb2d4]">
                 <span>{t.heroMetaAge}</span>
                 <span className="text-[#f4c86a]/70" aria-hidden="true">·</span>
                 <span>{t.heroMetaTime}</span>
                 <span className="text-[#f4c86a]/70" aria-hidden="true">·</span>
                 <span>{t.heroMetaDelivery}</span>
+                <span className="text-[#f4c86a]/70 hidden sm:inline" aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#ffd56b]/95 bg-[#122247]/85 border border-[#f4c86a]/25 rounded-lg px-2.5 py-0.5 tabular-nums">
+                  <Sparkles className="w-3.5 h-3.5 text-[#f4c86a] shrink-0" />
+                  {countdown.isHoliday ? (
+                    <span>{t.countdownHolidayText}</span>
+                  ) : (
+                    <span>
+                      {t.countdownLabel}{' '}
+                      <strong className="text-white">
+                        {countdown.days} {t.countdownDaysShort} {countdown.hours}{' '}
+                        {t.countdownHoursShort}
+                        {countdown.days === 0
+                          ? ` ${countdown.minutes} ${t.countdownMinutesShort}`
+                          : ''}
+                      </strong>
+                    </span>
+                  )}
+                </span>
               </div>
 
               <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#122247]/90 border border-[#f4c86a]/20" role="group" aria-label="Мова">
@@ -1443,6 +1566,37 @@ export function Storefront({
                     {renderPaymentDetails(completedOrder.orderNumber)}
                   </div>
                 )}
+
+                {/* Send Payment Receipt to Telegram Button */}
+                {(() => {
+                  const receiptUrl = buildSafeTelegramUrl(
+                    settings.telegramUrl,
+                    settings.telegramHandle,
+                    t.thankReceiptPrefill(
+                      completedOrder.orderNumber,
+                      completedOrder.childName,
+                      completedOrder.totalPrice,
+                      completedOrder.currency,
+                    ),
+                  );
+                  if (!receiptUrl) return null;
+                  return (
+                    <div className="mb-6 text-center space-y-2">
+                      <a
+                        href={receiptUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 min-h-[52px] px-6 py-3 rounded-xl bg-gradient-to-br from-[#29a9eb] to-[#1c88c4] hover:from-[#36b6f7] hover:to-[#2195d6] text-white font-display font-extrabold text-sm sm:text-base shadow-[0_6px_20px_rgba(28,136,196,0.35),0_3px_0_#13618f] active:translate-y-0.5 transition-all"
+                      >
+                        <Send className="w-4 h-4 shrink-0" />
+                        <span>{t.thankSendReceiptBtn}</span>
+                      </a>
+                      <p className="text-xs text-[#9eb2d4] max-w-md mx-auto">
+                        {t.thankSendReceiptHint}
+                      </p>
+                    </div>
+                  );
+                })()}
 
                 <div className="flex flex-wrap justify-center gap-3">
                   <button
@@ -2013,7 +2167,7 @@ export function Storefront({
               <div className="rounded-2xl bg-[#122247]/88 border border-[#f4c86a]/16 p-5">
                 <div className="text-xs font-bold text-[#9eb2d4] mb-1">Telegram</div>
                 <a
-                  href={settings.telegramUrl || '#'}
+                  href={safeTelegramChatUrl || '#'}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-base font-extrabold text-[#f4c86a] break-all hover:underline"
@@ -2164,9 +2318,9 @@ export function Storefront({
         </div>
       )}
       {/* Floating Telegram Chat Button */}
-      {settings.telegramUrl && (
+      {safeTelegramChatUrl && (
         <a
-          href={settings.telegramUrl}
+          href={safeTelegramChatUrl}
           target="_blank"
           rel="noopener noreferrer"
           aria-label={t.floatingTgLabel}
