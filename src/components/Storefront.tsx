@@ -62,7 +62,14 @@ function buildSafeTelegramUrl(
   rawHandle?: string,
   prefillText?: string,
 ): string | null {
-  const candidates = [rawUrl?.trim() || '', rawHandle?.trim() || ''];
+  const trimmedUrl = rawUrl?.trim() || '';
+  const trimmedHandle = rawHandle?.trim() || '';
+  const isDefaultPlaceholderUrl = /t\.me\/lyst_novoho_roku\/?$/i.test(trimmedUrl);
+  const isDefaultPlaceholderHandle = /^@?lyst_novoho_roku$/i.test(trimmedHandle);
+  const candidates =
+    isDefaultPlaceholderUrl && trimmedHandle && !isDefaultPlaceholderHandle
+      ? [trimmedHandle, trimmedUrl]
+      : [trimmedUrl, trimmedHandle];
   let baseUrl: URL | null = null;
 
   for (const candidate of candidates) {
@@ -351,21 +358,26 @@ export function Storefront({
       drift: number;
       driftSpeed: number;
       opacity: number;
+      isGold: boolean;
     }[] = [];
 
     const resize = () => {
       width = canvas.width = window.innerWidth;
       height = canvas.height = window.innerHeight;
-      const count = Math.min(64, Math.max(24, Math.floor(width / 24)));
-      flakes = Array.from({ length: count }, () => ({
-        x: Math.random() * width,
-        y: Math.random() * height,
-        r: 1.2 + Math.random() * 2.3,
-        speedY: 0.35 + Math.random() * 0.7,
-        drift: Math.random() * Math.PI * 2,
-        driftSpeed: 0.008 + Math.random() * 0.014,
-        opacity: 0.16 + Math.random() * 0.4,
-      }));
+      const count = Math.min(68, Math.max(26, Math.floor(width / 22)));
+      flakes = Array.from({ length: count }, (_, idx) => {
+        const isGold = idx % 4 === 0;
+        return {
+          x: Math.random() * width,
+          y: Math.random() * height,
+          r: isGold ? 1.3 + Math.random() * 1.9 : 1.2 + Math.random() * 2.3,
+          speedY: isGold ? 0.25 + Math.random() * 0.45 : 0.35 + Math.random() * 0.7,
+          drift: Math.random() * Math.PI * 2,
+          driftSpeed: 0.008 + Math.random() * 0.015,
+          opacity: isGold ? 0.28 + Math.random() * 0.42 : 0.16 + Math.random() * 0.4,
+          isGold,
+        };
+      });
     };
 
     const drawStatic = () => {
@@ -373,7 +385,9 @@ export function Storefront({
       flakes.forEach((f) => {
         ctx.beginPath();
         ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(240, 248, 255, ${f.opacity})`;
+        ctx.fillStyle = f.isGold
+          ? `rgba(255, 213, 107, ${f.opacity})`
+          : `rgba(240, 248, 255, ${f.opacity})`;
         ctx.fill();
       });
     };
@@ -391,9 +405,12 @@ export function Storefront({
         if (f.x > width + 8) f.x = -8;
         if (f.x < -8) f.x = width + 8;
 
+        const twinkle = f.isGold ? 0.7 + 0.3 * Math.sin(f.drift * 2.4) : 1;
         ctx.beginPath();
         ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(240, 248, 255, ${f.opacity})`;
+        ctx.fillStyle = f.isGold
+          ? `rgba(255, 213, 107, ${(f.opacity * twinkle).toFixed(3)})`
+          : `rgba(240, 248, 255, ${f.opacity})`;
         ctx.fill();
       });
       rafId = requestAnimationFrame(tick);
@@ -539,11 +556,22 @@ export function Storefront({
     return list;
   }, [selectedHeroIds, heroes, customHeroName, lang]);
 
-  const usePlnPricing =
-    paymentRegion === 'PL' && Number(settings.baseScenarioPricePln) > 0;
+  const effectivePlnBase =
+    Number(settings.baseScenarioPricePln) > 0
+      ? Number(settings.baseScenarioPricePln)
+      : Math.max(1, Math.round(settings.baseScenarioPrice / 10));
+  const effectivePlnExtra =
+    Number(settings.baseScenarioPricePln) > 0
+      ? Number(settings.extraHeroPricePln) || 0
+      : Math.max(0, Math.round(settings.extraHeroPrice / 10));
+
+  const usePlnPricing = paymentRegion === 'PL';
   const activeCurrency = usePlnPricing ? 'zł' : settings.currency;
+  const activeBaseScenarioPrice = usePlnPricing
+    ? effectivePlnBase
+    : settings.baseScenarioPrice;
   const activeExtraHeroPrice = usePlnPricing
-    ? Number(settings.extraHeroPricePln) || 0
+    ? effectivePlnExtra
     : settings.extraHeroPrice;
 
   const hasUaCard = Boolean(settings.privatCardUa?.trim());
@@ -797,7 +825,7 @@ export function Storefront({
 
   const pricing = useMemo(() => {
     const basePrice = usePlnPricing
-      ? Number(settings.baseScenarioPricePln)
+      ? effectivePlnBase
       : selectedScenario && selectedScenario.priceOverride > 0
       ? selectedScenario.priceOverride
       : settings.baseScenarioPrice;
@@ -813,6 +841,7 @@ export function Storefront({
     return { basePrice, extraCost, subtotal, discountPct, discountAmount, total };
   }, [
     usePlnPricing,
+    effectivePlnBase,
     selectedScenario,
     settings,
     effectiveHeroes.length,
@@ -1196,27 +1225,60 @@ export function Storefront({
                 </span>
               </div>
 
-              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#122247]/90 border border-[#f4c86a]/20" role="group" aria-label="Мова">
-                <button
-                  type="button"
-                  onClick={() => onChangeLang('uk')}
-                  aria-pressed={lang === 'uk'}
-                  className={`min-h-[34px] px-3.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
-                    lang === 'uk' ? 'bg-[#f4c86a] text-[#0b1530]' : 'text-[#d5e0f4] hover:text-white'
-                  }`}
+              <div className="flex flex-wrap items-center gap-2">
+                <div
+                  className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#122247]/90 border border-[#f4c86a]/20"
+                  role="group"
+                  aria-label={lang === 'ru' ? 'Валюта' : 'Валюта'}
                 >
-                  Українська
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangeLang('ru')}
-                  aria-pressed={lang === 'ru'}
-                  className={`min-h-[34px] px-3.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
-                    lang === 'ru' ? 'bg-[#f4c86a] text-[#0b1530]' : 'text-[#d5e0f4] hover:text-white'
-                  }`}
-                >
-                  Русский
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentRegion('UA')}
+                    aria-pressed={paymentRegion === 'UA'}
+                    className={`min-h-[34px] px-2.5 sm:px-3 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
+                      paymentRegion === 'UA'
+                        ? 'bg-[#228a5c] text-white'
+                        : 'text-[#d5e0f4] hover:text-white'
+                    }`}
+                  >
+                    🇺🇦 {settings.currency}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentRegion('PL')}
+                    aria-pressed={paymentRegion === 'PL'}
+                    className={`min-h-[34px] px-2.5 sm:px-3 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
+                      paymentRegion === 'PL'
+                        ? 'bg-[#228a5c] text-white'
+                        : 'text-[#d5e0f4] hover:text-white'
+                    }`}
+                  >
+                    🇵🇱 zł
+                  </button>
+                </div>
+
+                <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#122247]/90 border border-[#f4c86a]/20" role="group" aria-label="Мова">
+                  <button
+                    type="button"
+                    onClick={() => onChangeLang('uk')}
+                    aria-pressed={lang === 'uk'}
+                    className={`min-h-[34px] px-3.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
+                      lang === 'uk' ? 'bg-[#f4c86a] text-[#0b1530]' : 'text-[#d5e0f4] hover:text-white'
+                    }`}
+                  >
+                    Українська
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeLang('ru')}
+                    aria-pressed={lang === 'ru'}
+                    className={`min-h-[34px] px-3.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
+                      lang === 'ru' ? 'bg-[#f4c86a] text-[#0b1530]' : 'text-[#d5e0f4] hover:text-white'
+                    }`}
+                  >
+                    Русский
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -1256,7 +1318,7 @@ export function Storefront({
                   <div className="text-sm sm:text-base font-bold text-[#9eb2d4] tabular-nums">
                     {t.heroPricePrefix}{' '}
                     <strong className="font-display text-[#ffd56b] font-extrabold">
-                      {settings.baseScenarioPrice} {settings.currency}
+                      {activeBaseScenarioPrice} {activeCurrency}
                     </strong>{' '}
                     · {t.heroPriceSuffix}
                   </div>
@@ -1354,7 +1416,11 @@ export function Storefront({
             >
               {scenarios.map((sc) => {
                 const isSelected = sc.id === selectedScenario?.id;
-                const price = sc.priceOverride > 0 ? sc.priceOverride : settings.baseScenarioPrice;
+                const price = usePlnPricing
+                  ? effectivePlnBase
+                  : sc.priceOverride > 0
+                  ? sc.priceOverride
+                  : settings.baseScenarioPrice;
 
                 return (
                   <ScenarioFlipCard
@@ -1363,7 +1429,7 @@ export function Storefront({
                     lang={lang}
                     isSelected={isSelected}
                     price={price}
-                    currency={settings.currency}
+                    currency={activeCurrency}
                     onSelect={() => setSelectedScenarioId(sc.id)}
                     onOpenFullscreen={(scenarioItem, resolvedBlobUrl) =>
                       setPreviewModal({ scenario: scenarioItem, blobUrl: resolvedBlobUrl })
@@ -1405,8 +1471,8 @@ export function Storefront({
                 {t.heroesCounter(
                   effectiveHeroes.length,
                   settings.maxHeroes,
-                  settings.extraHeroPrice,
-                  settings.currency,
+                  activeExtraHeroPrice,
+                  activeCurrency,
                 )}
               </div>
               <div className="text-sm font-bold text-[#f4c86a]" role="status" aria-live="polite">

@@ -3,8 +3,8 @@ import type { HeroItem, Lang, OrderStatus, ScenarioItem, SiteSettings } from '..
 export const DEFAULT_SETTINGS: SiteSettings = {
   baseScenarioPrice: 400,
   extraHeroPrice: 100,
-  baseScenarioPricePln: 0,
-  extraHeroPricePln: 0,
+  baseScenarioPricePln: 40,
+  extraHeroPricePln: 10,
   maxHeroes: 3,
   currency: 'грн',
   contactEmail: 'hello@lyst-novoho-roku.example',

@@ -34,8 +34,12 @@ interface ShootingStar {
   maxLife: number;
 }
 
-// Soft, barely-audible cozy target volume so visitors are never startled
-const SOFT_SONG_TARGET_VOLUME = 0.16;
+// Built-in festive song (static asset — instant load, zero Firebase quota reads)
+export const DEFAULT_SITE_MUSIC_URL =
+  '/assets/aistudio/______________________________________________07d1d439.mp3';
+
+// Soft, gentle cozy background volume so visitors are never startled
+const SOFT_SONG_TARGET_VOLUME = 0.13;
 
 function drawFourPointStar(
   ctx: CanvasRenderingContext2D,
@@ -61,10 +65,12 @@ function drawFourPointStar(
   ctx.restore();
 }
 
-function isSafeExternalAudioUrl(url?: string): boolean {
+function isSafeAudioUrl(url?: string): boolean {
   if (!url) return false;
+  const trimmed = url.trim();
+  if (trimmed.startsWith('/assets/')) return true;
   try {
-    const parsed = new URL(url.trim());
+    const parsed = new URL(trimmed);
     return parsed.protocol === 'https:' || parsed.protocol === 'http:';
   } catch {
     return false;
@@ -85,11 +91,12 @@ export function MagicEffects({ lang, reducedMotion, musicUrl }: MagicEffectsProp
   const fadeIntervalRef = useRef<number | null>(null);
   const pendingAutoStartRef = useRef(true);
 
-  const normalizedMusicUrl = (musicUrl || '').trim();
-  const hasCustomSong = Boolean(
-    normalizedMusicUrl &&
-      (isUploadedAudioUrl(normalizedMusicUrl) || isSafeExternalAudioUrl(normalizedMusicUrl)),
-  );
+  const customMusicUrl = (musicUrl || '').trim();
+  const normalizedMusicUrl =
+    customMusicUrl && (isUploadedAudioUrl(customMusicUrl) || isSafeAudioUrl(customMusicUrl))
+      ? customMusicUrl
+      : DEFAULT_SITE_MUSIC_URL;
+  const hasCustomSong = Boolean(normalizedMusicUrl);
 
   // 1. Golden stardust cursor/touch trail + occasional shooting Christmas star
   useEffect(() => {

@@ -63,7 +63,14 @@ function buildSafeTelegramUrl(
   rawHandle?: string,
   prefillText?: string,
 ): string | null {
-  const candidates = [rawUrl?.trim() || '', rawHandle?.trim() || ''];
+  const trimmedUrl = rawUrl?.trim() || '';
+  const trimmedHandle = rawHandle?.trim() || '';
+  const isDefaultPlaceholderUrl = /t\.me\/lyst_novoho_roku\/?$/i.test(trimmedUrl);
+  const isDefaultPlaceholderHandle = /^@?lyst_novoho_roku$/i.test(trimmedHandle);
+  const candidates =
+    isDefaultPlaceholderUrl && trimmedHandle && !isDefaultPlaceholderHandle
+      ? [trimmedHandle, trimmedUrl]
+      : [trimmedUrl, trimmedHandle];
   let baseUrl: URL | null = null;
 
   for (const candidate of candidates) {
@@ -172,7 +179,12 @@ export function PaymentPage({
     if (payData.amount !== null && region === payData.region) {
       return payData.amount;
     }
-    return region === 'PL' ? settings.baseScenarioPricePln : settings.baseScenarioPrice;
+    if (region === 'PL') {
+      return Number(settings.baseScenarioPricePln) > 0
+        ? Number(settings.baseScenarioPricePln)
+        : Math.max(1, Math.round(settings.baseScenarioPrice / 10));
+    }
+    return settings.baseScenarioPrice;
   }, [
     payData.amount,
     payData.region,

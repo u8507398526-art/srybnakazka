@@ -36,6 +36,7 @@ import {
   X,
 } from 'lucide-react';
 import { DEFAULT_SCENARIOS, ORDER_STATUS_META } from '../data/defaults';
+import { DEFAULT_SITE_MUSIC_URL } from './MagicEffects';
 import {
   activateSribnaKazkaPreset,
   deleteHero,
@@ -2099,8 +2100,8 @@ export function AdminPanel({
                   <div>
                     <label className="block text-xs font-bold text-slate-300 mb-1.5">
                       {isRu
-                        ? 'Цена в злотых (zł) для Польши (0 = показывать грн)'
-                        : 'Ціна в злотих (zł) для Польщі (0 = показувати грн)'}
+                        ? 'Цена в злотых (zł) для Польши (0 = авто по курсу ≈ 40 zł)'
+                        : 'Ціна в злотих (zł) для Польщі (0 = авто за курсом ≈ 40 zł)'}
                     </label>
                     <input
                       type="number"
@@ -2184,9 +2185,30 @@ export function AdminPanel({
                   <input
                     type="text"
                     value={settingsForm.telegramHandle}
-                    onChange={(e) =>
-                      setSettingsForm({ ...settingsForm, telegramHandle: e.target.value })
-                    }
+                    onChange={(e) => {
+                      const nextHandle = e.target.value;
+                      const prevClean = settingsForm.telegramHandle
+                        .trim()
+                        .replace(/^@/, '')
+                        .replace(/[^a-zA-Z0-9_]/g, '');
+                      const nextClean = nextHandle
+                        .trim()
+                        .replace(/^@/, '')
+                        .replace(/[^a-zA-Z0-9_]/g, '');
+                      const curUrl = settingsForm.telegramUrl.trim();
+                      const shouldSyncUrl =
+                        !curUrl ||
+                        /t\.me\/lyst_novoho_roku\/?$/i.test(curUrl) ||
+                        (prevClean.length >= 3 &&
+                          curUrl.toLowerCase() === `https://t.me/${prevClean.toLowerCase()}`);
+                      setSettingsForm({
+                        ...settingsForm,
+                        telegramHandle: nextHandle,
+                        ...(shouldSyncUrl && nextClean.length >= 3
+                          ? { telegramUrl: `https://t.me/${nextClean}` }
+                          : {}),
+                      });
+                    }}
                     className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#091229] border border-slate-700 focus:border-[#f4c86a] focus:outline-none"
                   />
                 </div>
@@ -2339,9 +2361,20 @@ export function AdminPanel({
               </div>
               <p className="text-xs text-[#9eb2d4] leading-relaxed">
                 {isRu
-                  ? 'Загрузите свою авторскую песню (MP3, M4A, OGG или WAV до 10 МБ) — именно она будет тихо и плавно играть на сайте. Старая встроенная мелодия отключена.'
-                  : 'Завантажте свою авторську пісню (MP3, M4A, OGG або WAV до 10 МБ) — саме вона тихо й плавно гратиме на сайті. Стару вбудовану мелодію вимкнено.'}
+                  ? 'Ваша авторская новогодняя песня («Щедрий вечір») уже вшита прямо в сайт — она тихо и плавно играет по умолчанию и не расходует лимит Firebase. Ниже можно при желании заменить её другим файлом.'
+                  : 'Ваша авторська новорічна пісня («Щедрий вечір») вже вшита прямо в сайт — вона тихо й плавно грає за замовчуванням і не витрачає ліміт Firebase. Нижче за бажанням можна замінити її іншим файлом.'}
               </p>
+
+              {!settingsForm.musicUrl && (
+                <div className="rounded-xl bg-[#091229] border border-emerald-400/30 p-3.5 space-y-2">
+                  <div className="text-xs font-bold text-[#86efac]">
+                    {isRu
+                      ? '✓ Вшитая песня активна по умолчанию (тихая громкость)'
+                      : '✓ Вшита пісня активна за замовчуванням (тиха гучність)'}
+                  </div>
+                  <audio controls src={DEFAULT_SITE_MUSIC_URL} className="w-full h-10" />
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center gap-3">
                 <input
