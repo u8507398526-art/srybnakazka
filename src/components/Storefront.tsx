@@ -206,10 +206,16 @@ export function Storefront({
     [],
   );
 
+  const findDefaultHero = (list: HeroItem[]): HeroItem | undefined =>
+    list.find((h) => h.id === 'did-moroz-mykolay') ||
+    list.find((h) => h.svgKey === 'did-moroz-mykolay') ||
+    list.find((h) => /мороз|миколай|николай|санта/i.test(`${h.nameUk} ${h.nameRu}`)) ||
+    list[0];
+
   // Selections
   const [selectedScenarioId, setSelectedScenarioId] = useState<string>(scenarios[0]?.id || '');
   const [selectedHeroIds, setSelectedHeroIds] = useState<string[]>(() => {
-    const defaultHero = heroes.find((h) => h.id === 'snizhko') || heroes[0];
+    const defaultHero = findDefaultHero(heroes);
     return defaultHero ? [defaultHero.id] : [];
   });
   const [customHeroName, setCustomHeroName] = useState('');
@@ -227,7 +233,7 @@ export function Storefront({
       setSelectedHeroIds((prev) => {
         const valid = prev.filter((id) => heroes.some((h) => h.id === id));
         if (valid.length === 0) {
-          const def = heroes.find((h) => h.id === 'snizhko') || heroes[0];
+          const def = findDefaultHero(heroes);
           return def ? [def.id] : [];
         }
         return valid;
@@ -930,7 +936,7 @@ export function Storefront({
     if (!childName.trim()) nextErrors.childName = t.errors.childName;
     if (!childVocative.trim()) nextErrors.childVocative = t.errors.childVocative;
     const ageNum = Number(childAge);
-    if (!childAge.trim() || Number.isNaN(ageNum) || ageNum < 2 || ageNum > 14) {
+    if (!childAge.trim() || Number.isNaN(ageNum) || ageNum < 0 || ageNum > 12) {
       nextErrors.childAge = t.errors.childAge;
     }
     if (!goodDeed.trim()) nextErrors.goodDeed = t.errors.goodDeed;
@@ -1696,8 +1702,8 @@ export function Storefront({
                         <input
                           id="child-age"
                           type="number"
-                          min={2}
-                          max={14}
+                          min={0}
+                          max={12}
                           value={childAge}
                           onChange={(e) => {
                             setChildAge(e.target.value);

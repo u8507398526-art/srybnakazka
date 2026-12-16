@@ -170,7 +170,7 @@ service cloud.firestore {
         && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 16
         && data.childName is string && data.childName.size() >= 1 && data.childName.size() <= 100
         && data.childVocative is string && data.childVocative.size() >= 1 && data.childVocative.size() <= 120
-        && data.childAge is number && data.childAge >= 1 && data.childAge <= 18
+        && data.childAge is number && data.childAge >= 0 && data.childAge <= 18
         && data.goodDeed is string && data.goodDeed.size() >= 1 && data.goodDeed.size() <= 1200
         && data.dreamGift is string && data.dreamGift.size() <= 300
         && data.wishes is string && data.wishes.size() <= 1200

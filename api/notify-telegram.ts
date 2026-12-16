@@ -194,7 +194,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
   const childAgeNum = Number(body.childAge);
   const childAge =
-    Number.isFinite(childAgeNum) && childAgeNum >= 1 && childAgeNum <= 18
+    Number.isFinite(childAgeNum) && childAgeNum >= 0 && childAgeNum <= 18
       ? Math.round(childAgeNum)
       : null;
 
@@ -222,10 +222,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   const regionLabel =
     body.paymentRegion === 'PL' ? '🇵🇱 Польша (mBank / BLIK)' : '🇺🇦 Україна (ПриватБанк)';
 
+  const ageLabel =
+    childAge === null ? '' : childAge === 0 ? ', до 1 года' : `, ${childAge} лет`;
+
   const lines: string[] = [
     `🎄 <b>Новый заказ ${escapeHtml(orderNumber)}</b>`,
     '',
-    `👧 <b>Ребёнок:</b> ${escapeHtml(childName)}${childVocative ? ` (${escapeHtml(childVocative)})` : ''}${childAge ? `, ${childAge} лет` : ''}`,
+    `👧 <b>Ребёнок:</b> ${escapeHtml(childName)}${childVocative ? ` (${escapeHtml(childVocative)})` : ''}${ageLabel}`,
     `🎬 <b>Сценарий:</b> ${escapeHtml(scenarioTitle || 'Срібна казка')}`,
   ];
 
