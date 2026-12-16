@@ -250,20 +250,11 @@ export function Storefront({
     }
   }, [heroes]);
 
-  // Promo code & regional payment state (auto-detects Poland vs Ukraine)
+  // Promo code & regional payment state (defaults to UAH / грн, user can switch to PLN / zł anytime)
   const [promoInput, setPromoInput] = useState('');
   const [promoApplied, setPromoApplied] = useState(false);
   const [promoError, setPromoError] = useState(false);
-  const [paymentRegion, setPaymentRegion] = useState<'UA' | 'PL'>(() => {
-    try {
-      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
-      const navLang = (navigator.language || '').toLowerCase();
-      if (tz === 'Europe/Warsaw' || navLang.startsWith('pl')) return 'PL';
-    } catch {
-      // Fallback to UA
-    }
-    return 'UA';
-  });
+  const [paymentRegion, setPaymentRegion] = useState<'UA' | 'PL'>('UA');
   const [uaPayMethod, setUaPayMethod] = useState<'card' | 'link'>('card');
 
   // Form fields
