@@ -1554,6 +1554,20 @@ export function Storefront({
                   </div>
                 </div>
 
+                {/* Prominent Payment Comment / Receipt Reminder */}
+                <div
+                  role="note"
+                  className="mb-5 rounded-2xl bg-[#f4c86a]/15 border-2 border-[#f4c86a]/60 px-4 py-3.5 text-left flex items-start gap-3 shadow-[0_6px_22px_rgba(244,200,106,0.14)]"
+                >
+                  <Sparkles className="w-5 h-5 text-[#ffd56b] shrink-0 mt-0.5" />
+                  <p className="text-xs sm:text-sm text-[#fff6dc] leading-relaxed">
+                    <strong className="text-[#ffd56b] font-extrabold">
+                      {t.thankPaymentReminderTitle}
+                    </strong>{' '}
+                    {t.thankPaymentReminderText(completedOrder.orderNumber)}
+                  </p>
+                </div>
+
                 {/* Unified Payment Box on Thank-You Screen (Card / Konvert QR / BLIK + Order Number Copy) */}
                 {((paymentRegion === 'UA' && (hasUaCard || hasUaLink)) ||
                   (paymentRegion === 'PL' &&

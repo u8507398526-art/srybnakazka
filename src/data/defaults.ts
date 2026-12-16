@@ -368,6 +368,8 @@ export const STOREFRONT_I18N: Record<
     countdownHolidayText: string;
     thankTitle: string;
     thankSub: string;
+    thankPaymentReminderTitle: string;
+    thankPaymentReminderText: (orderNo: string) => string;
     thankSendReceiptBtn: string;
     thankSendReceiptHint: string;
     thankReceiptPrefill: (orderNo: string, childName: string, total: number, currency: string) => string;
@@ -550,6 +552,9 @@ export const STOREFRONT_I18N: Record<
     thankTitle: 'Дякуємо! Ми зв’яжемося з вами',
     thankSub:
       'Ваше замовлення успішно збережено. Найближчим часом ми напишемо вам на пошту або в Telegram для підтвердження деталей.',
+    thankPaymentReminderTitle: 'Важливо для швидкого старту:',
+    thankPaymentReminderText: (orderNo) =>
+      `Обов’язково вкажіть номер замовлення ${orderNo} у коментарі до переказу або надішліть скриншот оплати в Telegram — так ми одразу побачимо ваш платіж і почнемо створювати відео.`,
     thankSendReceiptBtn: 'Надіслати чек про оплату в Telegram',
     thankSendReceiptHint: 'Відкриє чат з уже заповненим номером замовлення — залишиться лише прикріпити скриншот',
     thankReceiptPrefill: (orderNo, childName, total, currency) =>
@@ -774,6 +779,9 @@ export const STOREFRONT_I18N: Record<
     thankTitle: 'Спасибо! Мы свяжемся с вами',
     thankSub:
       'Ваш заказ успешно сохранён. В ближайшее время мы напишем вам на почту или в Telegram для подтверждения деталей.',
+    thankPaymentReminderTitle: 'Важно для быстрого старта:',
+    thankPaymentReminderText: (orderNo) =>
+      `Обязательно укажите номер заказа ${orderNo} в комментарии к переводу или отправьте скриншот оплаты в Telegram — так мы сразу увидим ваш платёж и начнём делать видео.`,
     thankSendReceiptBtn: 'Отправить чек оплаты в Telegram',
     thankSendReceiptHint: 'Откроет чат с уже готовым номером заказа — останется только прикрепить скриншот',
     thankReceiptPrefill: (orderNo, childName, total, currency) =>
