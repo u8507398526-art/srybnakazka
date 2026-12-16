@@ -30,6 +30,7 @@ export interface SiteSettings {
   formspreeEndpoint: string;
   promoCode: string;
   promoDiscountPercent: number;
+  musicUrl: string;
   catalogSeeded: boolean;
   updatedAt?: Timestamp;
 }

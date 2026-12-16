@@ -24,6 +24,7 @@
         "formspreeEndpoint": { "type": "string", "maxLength": 300, "description": "Optional Formspree webhook endpoint." },
         "promoCode": { "type": "string", "maxLength": 40, "description": "Optional active promo code." },
         "promoDiscountPercent": { "type": "number", "description": "Promo code discount percentage (0-90)." },
+        "musicUrl": { "type": "string", "maxLength": 400, "description": "Optional uploaded background song reference (uploaded-audio://...) or external https MP3 URL." },
         "catalogSeeded": { "type": "boolean", "description": "Sentinel flag indicating initial catalog has been seeded." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update." }
       },
@@ -47,6 +48,7 @@
         "formspreeEndpoint",
         "promoCode",
         "promoDiscountPercent",
+        "musicUrl",
         "catalogSeeded",
         "updatedAt"
       ]

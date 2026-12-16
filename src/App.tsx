@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { AdminPanel, type AdminTab } from './components/AdminPanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { parsePayHash, PaymentPage, type ParsedPayLink } from './components/PaymentPage';
 import { Storefront } from './components/Storefront';
 import { DEFAULT_HEROES, DEFAULT_SCENARIOS, DEFAULT_SETTINGS } from './data/defaults';
 import { fetchPublicCatalog } from './lib/catalogService';
@@ -42,15 +43,25 @@ function writeCachedCatalog(data: CachedCatalog): void {
   }
 }
 
-function readIsAdminRoute(): boolean {
-  return typeof window !== 'undefined' && window.location.hash.startsWith('#admin');
+type AppRoute = 'store' | 'admin' | 'pay';
+
+function readRoute(): { route: AppRoute; payData: ParsedPayLink | null } {
+  if (typeof window === 'undefined') return { route: 'store', payData: null };
+  const hash = window.location.hash || '';
+  if (hash.startsWith('#admin')) {
+    return { route: 'admin', payData: null };
+  }
+  if (hash.startsWith('#pay')) {
+    return { route: 'pay', payData: parsePayHash(hash) };
+  }
+  return { route: 'store', payData: null };
 }
 
 export default function App() {
-  const [lang, setLang] = useState<Lang>('uk');
-  const [view, setView] = useState<'store' | 'admin'>(() =>
-    readIsAdminRoute() ? 'admin' : 'store',
-  );
+  const [initialRoute] = useState(() => readRoute());
+  const [lang, setLang] = useState<Lang>(() => initialRoute.payData?.lang || 'uk');
+  const [view, setView] = useState<AppRoute>(initialRoute.route);
+  const [payData, setPayData] = useState<ParsedPayLink | null>(initialRoute.payData);
   const [adminInitialTab, setAdminInitialTab] = useState<AdminTab>('orders');
   const [adminInitialScenarioId, setAdminInitialScenarioId] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
@@ -100,7 +111,12 @@ export default function App() {
 
   useEffect(() => {
     const onHashChange = () => {
-      setView(readIsAdminRoute() ? 'admin' : 'store');
+      const next = readRoute();
+      setView(next.route);
+      setPayData(next.payData);
+      if (next.payData?.lang) {
+        setLang(next.payData.lang);
+      }
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
@@ -120,6 +136,7 @@ export default function App() {
       history.replaceState(null, '', window.location.pathname + window.location.search);
     }
     setView('store');
+    setPayData(null);
     window.scrollTo({ top: 0 });
   };
 
@@ -149,6 +166,14 @@ export default function App() {
             {lang === 'ru' ? 'Открываем сказочное письмо…' : 'Відкриваємо казковий лист…'}
           </p>
         </div>
+      ) : view === 'pay' && payData ? (
+        <PaymentPage
+          lang={lang}
+          onChangeLang={setLang}
+          settings={settings}
+          payData={payData}
+          onBackToStore={openStore}
+        />
       ) : (
         <Storefront
           lang={lang}

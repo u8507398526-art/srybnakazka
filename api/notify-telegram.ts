@@ -28,6 +28,7 @@ interface OrderNotifyPayload {
   customerContact?: unknown;
   customerEmail?: unknown;
   photoCount?: unknown;
+  photoViaMessenger?: unknown;
   wishes?: unknown;
 }
 
@@ -236,11 +237,18 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     lines.push(`✨ <b>Герои:</b> ${escapeHtml(heroesList.join(', '))}`);
   }
 
+  const photoLine =
+    photoCount > 0
+      ? `📸 <b>Фото ребёнка:</b> ${photoCount} шт.`
+      : body.photoViaMessenger === true
+      ? `📸 <b>Фото ребёнка:</b> пришлёт в Telegram / на почту`
+      : `📸 <b>Фото ребёнка:</b> не прикреплено`;
+
   lines.push(
     `🗣 <b>Язык видео:</b> ${languageLabel}`,
     `💳 <b>Оплата:</b> ${regionLabel}`,
     `💰 <b>Сумма:</b> <b>${totalPrice} ${escapeHtml(currency)}</b>`,
-    `📸 <b>Фото ребёнка:</b> ${photoCount} шт.`,
+    photoLine,
     `📱 <b>Контакт:</b> ${escapeHtml(customerContact)}`,
   );
 

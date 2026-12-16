@@ -43,7 +43,7 @@ service cloud.firestore {
           'paymentLink', 'paymentLinkPl', 'privatCardUa', 'blikPhonePl', 'bankAccountPl',
           'paymentNoteUa', 'paymentNotePl',
           'formspreeEndpoint', 'promoCode', 'promoDiscountPercent',
-          'catalogSeeded', 'updatedAt'
+          'musicUrl', 'catalogSeeded', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'baseScenarioPrice', 'extraHeroPrice', 'baseScenarioPricePln', 'extraHeroPricePln',
@@ -51,7 +51,7 @@ service cloud.firestore {
           'paymentLink', 'paymentLinkPl', 'privatCardUa', 'blikPhonePl', 'bankAccountPl',
           'paymentNoteUa', 'paymentNotePl',
           'formspreeEndpoint', 'promoCode', 'promoDiscountPercent',
-          'catalogSeeded', 'updatedAt'
+          'musicUrl', 'catalogSeeded', 'updatedAt'
         ])
         && data.baseScenarioPrice is number && data.baseScenarioPrice >= 0 && data.baseScenarioPrice <= 100000
         && data.extraHeroPrice is number && data.extraHeroPrice >= 0 && data.extraHeroPrice <= 50000
@@ -72,7 +72,19 @@ service cloud.firestore {
         && data.formspreeEndpoint is string && data.formspreeEndpoint.size() <= 300
         && data.promoCode is string && data.promoCode.size() <= 40
         && data.promoDiscountPercent is number && data.promoDiscountPercent >= 0 && data.promoDiscountPercent <= 90
+        && data.musicUrl is string && data.musicUrl.size() <= 400
         && data.catalogSeeded is bool
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidAudioChunk(data) {
+      return data.keys().hasAll(['index', 'totalChunks', 'mimeType', 'fileName', 'data', 'updatedAt'])
+        && data.keys().hasOnly(['index', 'totalChunks', 'mimeType', 'fileName', 'data', 'updatedAt'])
+        && data.index is number && data.index >= 0 && data.index <= 29
+        && data.totalChunks is number && data.totalChunks >= 1 && data.totalChunks <= 30
+        && data.mimeType is string && data.mimeType in ['audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/wav', 'audio/webm']
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 520000
         && data.updatedAt is timestamp && data.updatedAt == request.time;
     }
 
@@ -217,6 +229,14 @@ service cloud.firestore {
       allow get: if settingId == 'site';
       allow create, update: if isVerified() && settingId == 'site' && isValidSiteSettings(incoming()) && isAdmin();
       allow delete: if false;
+
+      // Uploaded background holiday song chunks
+      match /musicChunks/{chunkId} {
+        allow get: if settingId == 'site' && isValidId(chunkId);
+        allow list: if settingId == 'site';
+        allow create, update: if isVerified() && settingId == 'site' && isValidId(chunkId) && isValidAudioChunk(incoming()) && isAdmin();
+        allow delete: if isVerified() && settingId == 'site' && isValidId(chunkId) && isAdmin();
+      }
     }
 
     // Public scenarios catalog

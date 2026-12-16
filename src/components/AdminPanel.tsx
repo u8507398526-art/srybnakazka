@@ -3,14 +3,18 @@ import { signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   ArrowLeft,
   Check,
+  Copy,
+  CreditCard,
   Database,
   Download,
   ExternalLink,
   Film,
   ImagePlus,
+  Link2,
   LogOut,
   Mail,
   MessageCircle,
+  Music,
   Pencil,
   Plus,
   RefreshCw,
@@ -32,11 +36,15 @@ import {
   deleteOrderWithPhoto,
   deleteScenario,
   deleteScenarioVideoChunks,
+  deleteSiteMusicChunks,
   fetchAdminCatalog,
   fetchOrderPhotos,
   fetchOrders,
   fetchScenarioVideoBlobUrl,
+  fetchSiteMusicBlobUrl,
+  isUploadedAudioUrl,
   isUploadedVideoUrl,
+  parseUploadedAudioRef,
   parseUploadedVideoRef,
   saveHero,
   saveScenario,
@@ -44,6 +52,7 @@ import {
   seedDefaultCatalogToFirestore,
   updateOrderCrmFields,
   uploadScenarioVideoChunks,
+  uploadSiteMusicChunks,
 } from '../lib/catalogService';
 import { ADMIN_BOOTSTRAP_EMAIL, auth, googleProvider } from '../lib/firebase';
 import { compressImageFile, slugifyId } from '../lib/imageUtils';
@@ -141,6 +150,10 @@ export function AdminPanel({
   const [scenarios, setScenarios] = useState<ScenarioItem[]>([]);
   const [settingsForm, setSettingsForm] = useState<SiteSettings | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [musicUploading, setMusicUploading] = useState(false);
+  const [musicUploadProgress, setMusicUploadProgress] = useState(0);
+  const [musicPreviewBlob, setMusicPreviewBlob] = useState('');
+  const musicFileRef = useRef<HTMLInputElement | null>(null);
 
   // CRM Filters & selected order
   const [searchQuery, setSearchQuery] = useState('');
@@ -154,6 +167,8 @@ export function AdminPanel({
   const [editVideoUrl, setEditVideoUrl] = useState('');
   const [savingOrder, setSavingOrder] = useState(false);
   const [confirmDeleteOrderId, setConfirmDeleteOrderId] = useState<string | null>(null);
+  const [payLinkRegion, setPayLinkRegion] = useState<'UA' | 'PL'>('UA');
+  const [payLinkAmount, setPayLinkAmount] = useState<string>('');
 
   // Hero Editor Modal
   const [editingHero, setEditingHero] = useState<HeroItem | null>(null);
@@ -241,6 +256,26 @@ export function AdminPanel({
     };
   }, [editingScenario?.id, editingScenario?.videoPreviewUrl]);
 
+  // Load inline audio preview in Settings when a custom song is uploaded
+  useEffect(() => {
+    const url = settingsForm?.musicUrl || '';
+    if (!isUploadedAudioUrl(url)) {
+      setMusicPreviewBlob('');
+      return;
+    }
+    let cancelled = false;
+    fetchSiteMusicBlobUrl(url)
+      .then((blobUrl) => {
+        if (!cancelled) setMusicPreviewBlob(blobUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setMusicPreviewBlob('');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [settingsForm?.musicUrl]);
+
   // Open order details & fetch all attached child photos lazily
   const openOrderModal = async (order: OrderRecord) => {
     setSelectedOrder(order);
@@ -250,6 +285,11 @@ export function AdminPanel({
     setOrderPhotos([]);
     setLightboxPhoto(null);
     setConfirmDeleteOrderId(null);
+
+    const detectedPl =
+      /zł|pln|польщ|польш|mbank|blik/i.test(`${order.currency} ${order.wishes}`);
+    setPayLinkRegion(detectedPl ? 'PL' : 'UA');
+    setPayLinkAmount(String(order.totalPrice || ''));
 
     if (order.hasPhoto) {
       setLoadingPhoto(true);
@@ -262,6 +302,176 @@ export function AdminPanel({
         setLoadingPhoto(false);
       }
     }
+  };
+
+  const getOrderDefaultRegion = (order: OrderRecord): 'UA' | 'PL' =>
+    /zł|pln|польщ|польш|mbank|blik/i.test(`${order.currency} ${order.wishes}`) ? 'PL' : 'UA';
+
+  const handleSwitchPayLinkRegion = (nextRegion: 'UA' | 'PL') => {
+    setPayLinkRegion(nextRegion);
+    if (!selectedOrder) return;
+    const orderDefaultRegion = getOrderDefaultRegion(selectedOrder);
+    if (nextRegion === orderDefaultRegion) {
+      setPayLinkAmount(String(selectedOrder.totalPrice || ''));
+    } else if (settingsForm) {
+      setPayLinkAmount(
+        String(
+          nextRegion === 'PL'
+            ? settingsForm.baseScenarioPricePln
+            : settingsForm.baseScenarioPrice,
+        ),
+      );
+    }
+  };
+
+  const getActivePayCurrency = (order: OrderRecord, region: 'UA' | 'PL'): string => {
+    if (region === getOrderDefaultRegion(order) && order.currency) {
+      return order.currency;
+    }
+    if (region === 'PL') {
+      return 'zł';
+    }
+    return settingsForm?.currency || 'грн';
+  };
+
+  const buildOrderPaymentLink = (
+    order: OrderRecord,
+    region: 'UA' | 'PL',
+    amountStr: string,
+  ): string => {
+    const cleanNum = Number(amountStr);
+    const finalSum =
+      Number.isFinite(cleanNum) && cleanNum > 0
+        ? Math.round(cleanNum)
+        : order.totalPrice;
+    const cur = getActivePayCurrency(order, region);
+    const params = new URLSearchParams({
+      order: order.orderNumber,
+      sum: String(finalSum),
+      cur,
+      region,
+      child: order.childName,
+      lang: order.language === 'ru' ? 'ru' : 'uk',
+    });
+    const base = `${window.location.origin}${window.location.pathname}`;
+    return `${base}#pay?${params.toString()}`;
+  };
+
+  const buildOrderPaymentMessage = (
+    order: OrderRecord,
+    region: 'UA' | 'PL',
+    amountStr: string,
+  ): string => {
+    const cleanNum = Number(amountStr);
+    const finalSum =
+      Number.isFinite(cleanNum) && cleanNum > 0
+        ? Math.round(cleanNum)
+        : order.totalPrice;
+    const cur = getActivePayCurrency(order, region);
+    const payUrl = buildOrderPaymentLink(order, region, amountStr);
+    const msgRu = order.language === 'ru';
+
+    const lines: string[] = [];
+    if (msgRu) {
+      lines.push(
+        `Здравствуйте! 🎄 Ваше новогоднее видеопоздравление для ${order.childName} (заказ ${order.orderNumber}) готово к запуску в работу.`,
+        `Сумма к оплате: ${finalSum} ${cur}.`,
+        '',
+      );
+    } else {
+      lines.push(
+        `Вітаю! 🎄 Ваше новорічне відеопривітання для ${order.childName} (замовлення ${order.orderNumber}) готове до запуску в роботу.`,
+        `Сума до сплати: ${finalSum} ${cur}.`,
+        '',
+      );
+    }
+
+    if (region === 'UA') {
+      if (settingsForm?.privatCardUa?.trim()) {
+        lines.push(
+          msgRu
+            ? `💳 Карта ПриватБанка: ${settingsForm.privatCardUa.trim()}`
+            : `💳 Картка ПриватБанку: ${settingsForm.privatCardUa.trim()}`,
+        );
+      }
+      if (settingsForm?.paymentLink?.trim()) {
+        lines.push(
+          msgRu
+            ? `✉️ Конверт Приват24: ${settingsForm.paymentLink.trim()}`
+            : `✉️ Конверт Приват24: ${settingsForm.paymentLink.trim()}`,
+        );
+      }
+    } else {
+      if (settingsForm?.blikPhonePl?.trim()) {
+        lines.push(`📱 BLIK na telefon (mBank): ${settingsForm.blikPhonePl.trim()}`);
+      }
+      if (settingsForm?.bankAccountPl?.trim()) {
+        lines.push(
+          msgRu
+            ? `🏦 Счёт mBank: ${settingsForm.bankAccountPl.trim()}`
+            : `🏦 Рахунок mBank: ${settingsForm.bankAccountPl.trim()}`,
+        );
+      }
+      if (settingsForm?.paymentLinkPl?.trim()) {
+        lines.push(`🔗 mBank: ${settingsForm.paymentLinkPl.trim()}`);
+      }
+    }
+
+    lines.push(
+      '',
+      msgRu
+        ? `✨ Удобная страница оплаты с QR и кнопками копирования:\n${payUrl}`
+        : `✨ Зручна сторінка оплати з QR та кнопками копіювання:\n${payUrl}`,
+      '',
+      msgRu
+        ? `Пожалуйста, укажите в комментарии к переводу «Заказ ${order.orderNumber}» или отправьте сюда скриншот оплаты — и мы сразу начнём делать видео!`
+        : `Будь ласка, вкажіть у коментарі до переказу «Замовлення ${order.orderNumber}» або надішліть сюди скриншот оплати — і ми одразу почнемо створювати відео!`,
+    );
+
+    return lines.join('\n');
+  };
+
+  const copyAdminText = async (text: string, toastMsg: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    showToast(toastMsg);
+  };
+
+  const buildReadyVideoMessage = (order: OrderRecord, videoUrl: string): string => {
+    const cleanUrl = videoUrl.trim();
+    const msgRu = order.language === 'ru';
+    if (msgRu) {
+      return [
+        `Здравствуйте! 🎄✨`,
+        `Волшебное новогоднее видеопоздравление для ${order.childName} (заказ ${order.orderNumber}) уже готово!`,
+        '',
+        `🎬 Смотреть и скачать видео можно по ссылке:`,
+        cleanUrl,
+        '',
+        `Желаем самых тёплых эмоций и счастливого Нового года! ❄️🎁`,
+        `Будем очень рады вашему отзыву о реакции ребёнка 💛`,
+      ].join('\n');
+    }
+    return [
+      `Вітаю! 🎄✨`,
+      `Чарівне новорічне відеопривітання для ${order.childName} (замовлення ${order.orderNumber}) вже готове!`,
+      '',
+      `🎬 Переглянути та завантажити відео можна за посиланням:`,
+      cleanUrl,
+      '',
+      `Бажаємо найтепліших емоцій та щасливого Нового року! ❄️🎁`,
+      `Будемо дуже раді вашому відгуку про реакцію дитини 💛`,
+    ].join('\n');
   };
 
   const handleDownloadAllPhotos = () => {
@@ -574,6 +784,61 @@ export function AdminPanel({
       showToast(isRu ? 'Настройки и цены сохранены!' : 'Налаштування та ціни збережено!');
     } catch {
       showToast(isRu ? 'Ошибка сохранения настроек' : 'Помилка збереження налаштувань');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const handleSiteMusicFileUpload = async (file: File | undefined) => {
+    if (!file || !settingsForm) return;
+    setMusicUploading(true);
+    setMusicUploadProgress(3);
+    try {
+      const refUrl = await uploadSiteMusicChunks(file, (pct) => setMusicUploadProgress(pct));
+      const updatedSettings: SiteSettings = { ...settingsForm, musicUrl: refUrl };
+      setSettingsForm(updatedSettings);
+      await saveSiteSettings(updatedSettings);
+      onCatalogChanged();
+      showToast(
+        isRu
+          ? 'Ваша песня загружена и подключена на сайт!'
+          : 'Вашу пісню завантажено та підключено на сайт!',
+      );
+    } catch (err) {
+      const isTooLarge = err instanceof Error && err.message === 'AUDIO_TOO_LARGE';
+      showToast(
+        isTooLarge
+          ? isRu
+            ? 'Файл больше 10 МБ — сожмите песню в MP3 (до 10 МБ) и попробуйте снова'
+            : 'Файл більший за 10 МБ — стисніть пісню у MP3 (до 10 МБ) і спробуйте ще раз'
+          : isRu
+          ? 'Не удалось загрузить аудиофайл'
+          : 'Не вдалося завантажити аудіофайл',
+      );
+    } finally {
+      setMusicUploading(false);
+      setMusicUploadProgress(0);
+      if (musicFileRef.current) musicFileRef.current.value = '';
+    }
+  };
+
+  const handleRemoveSiteMusic = async () => {
+    if (!settingsForm) return;
+    setSavingSettings(true);
+    try {
+      await deleteSiteMusicChunks();
+      const updatedSettings: SiteSettings = { ...settingsForm, musicUrl: '' };
+      setSettingsForm(updatedSettings);
+      setMusicPreviewBlob('');
+      await saveSiteSettings(updatedSettings);
+      onCatalogChanged();
+      showToast(
+        isRu
+          ? 'Песня удалена — возвращена встроенная мелодия'
+          : 'Пісню видалено — повернено вбудовану мелодію',
+      );
+    } catch {
+      showToast(isRu ? 'Не удалось удалить песню' : 'Не вдалося видалити пісню');
     } finally {
       setSavingSettings(false);
     }
@@ -1724,6 +1989,111 @@ export function AdminPanel({
               </div>
             </div>
 
+            {/* Background Holiday Song Upload */}
+            <div className="rounded-2xl bg-[#111d3a] border border-slate-800 p-6 space-y-4">
+              <div className="flex items-center gap-2">
+                <Music className="w-5 h-5 text-[#f4c86a]" />
+                <h2 className="font-display font-bold text-lg text-[#f4c86a]">
+                  {isRu ? 'Фоновая песня / мелодия на сайте' : 'Фонова пісня / мелодія на сайті'}
+                </h2>
+              </div>
+              <p className="text-xs text-[#9eb2d4] leading-relaxed">
+                {isRu
+                  ? 'Загрузите свою авторскую песню (MP3, M4A, OGG или WAV до 10 МБ) — именно она будет играть у посетителей при нажатии кнопки «Сказочная мелодия». Если поле пустое, играет встроенная музыкальная шкатулка.'
+                  : 'Завантажте свою авторську пісню (MP3, M4A, OGG або WAV до 10 МБ) — саме вона гратиме у відвідувачів при натисканні кнопки «Казкова мелодія». Якщо поле порожнє, грає вбудована музична скринька.'}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <input
+                  ref={musicFileRef}
+                  type="file"
+                  accept="audio/mpeg,audio/mp3,audio/mp4,audio/x-m4a,audio/ogg,audio/wav,audio/webm,.mp3,.m4a,.ogg,.wav"
+                  onChange={(e) => handleSiteMusicFileUpload(e.target.files?.[0])}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={musicUploading}
+                  onClick={() => musicFileRef.current?.click()}
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-[#f4c86a]/15 hover:bg-[#f4c86a]/25 border border-[#f4c86a]/50 text-[#ffd56b] text-xs font-extrabold inline-flex items-center gap-2 disabled:opacity-60"
+                >
+                  <Upload className="w-4 h-4 shrink-0" />
+                  <span>
+                    {musicUploading
+                      ? isRu
+                        ? `Загрузка песни… ${musicUploadProgress}%`
+                        : `Завантаження пісні… ${musicUploadProgress}%`
+                      : isRu
+                      ? 'Загрузить свою песню (до 10 МБ)'
+                      : 'Завантажити свою пісню (до 10 МБ)'}
+                  </span>
+                </button>
+
+                {settingsForm.musicUrl && (
+                  <button
+                    type="button"
+                    disabled={savingSettings || musicUploading}
+                    onClick={handleRemoveSiteMusic}
+                    className="min-h-[42px] px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-200 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>
+                      {isRu
+                        ? 'Удалить и вернуть встроенную мелодию'
+                        : 'Видалити і повернути вбудовану мелодію'}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              {musicUploading && (
+                <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full bg-[#f4c86a] transition-all duration-200"
+                    style={{ width: `${musicUploadProgress}%` }}
+                  />
+                </div>
+              )}
+
+              {settingsForm.musicUrl && (
+                <div className="rounded-xl bg-[#091229] border border-[#f4c86a]/25 p-3.5 space-y-2">
+                  <div className="text-xs font-bold text-[#86efac]">
+                    {isUploadedAudioUrl(settingsForm.musicUrl)
+                      ? `${isRu ? 'Загружена песня:' : 'Завантажена пісня:'} ${
+                          parseUploadedAudioRef(settingsForm.musicUrl)?.fileName || 'song.mp3'
+                        }`
+                      : isRu
+                      ? 'Подключена песня по ссылке'
+                      : 'Підключено пісню за посиланням'}
+                  </div>
+                  {(musicPreviewBlob || settingsForm.musicUrl.startsWith('http')) && (
+                    <audio
+                      controls
+                      src={musicPreviewBlob || settingsForm.musicUrl}
+                      className="w-full h-10"
+                    />
+                  )}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-slate-400 mb-1.5">
+                  {isRu
+                    ? 'Или прямая ссылка на MP3-файл (необязательно)'
+                    : 'Або пряме посилання на MP3-файл (необов’язково)'}
+                </label>
+                <input
+                  type="text"
+                  placeholder="https://.../my-new-year-song.mp3"
+                  value={isUploadedAudioUrl(settingsForm.musicUrl) ? '' : settingsForm.musicUrl}
+                  onChange={(e) =>
+                    setSettingsForm({ ...settingsForm, musicUrl: e.target.value })
+                  }
+                  className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#091229] border border-slate-700 text-sm focus:border-[#f4c86a] focus:outline-none"
+                />
+              </div>
+            </div>
+
             <button
               type="submit"
               disabled={savingSettings}
@@ -1772,7 +2142,7 @@ export function AdminPanel({
             </div>
 
             {/* Quick Contact Actions */}
-            <div className="flex flex-wrap gap-2.5 mb-5">
+            <div className="flex flex-wrap gap-2.5 mb-4">
               {formatContactHref(selectedOrder.customerContact) && (
                 <a
                   href={formatContactHref(selectedOrder.customerContact) || '#'}
@@ -1794,6 +2164,115 @@ export function AdminPanel({
                 <Mail className="w-4 h-4" />
                 {selectedOrder.customerEmail}
               </a>
+            </div>
+
+            {/* 1-Click Payment Link & Ready Message Generator */}
+            <div className="mb-5 p-4 rounded-xl bg-[#0e2638]/75 border border-[#4ade80]/30 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#86efac]">
+                  <CreditCard className="w-4 h-4 shrink-0" />
+                  <span>
+                    {isRu
+                      ? 'Отправить клиенту ссылку / реквизиты на оплату'
+                      : 'Надіслати клієнту посилання / реквізити на оплату'}
+                  </span>
+                </div>
+
+                <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#09142c] border border-slate-700">
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchPayLinkRegion('UA')}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-extrabold transition-colors ${
+                      payLinkRegion === 'UA'
+                        ? 'bg-[#228a5c] text-white'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    🇺🇦 ПриватБанк
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchPayLinkRegion('PL')}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-extrabold transition-colors ${
+                      payLinkRegion === 'PL'
+                        ? 'bg-[#228a5c] text-white'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    🇵🇱 BLIK / mBank
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 font-semibold">
+                  <span>{isRu ? 'Сумма:' : 'Сума:'}</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={payLinkAmount}
+                    onChange={(e) => setPayLinkAmount(e.target.value)}
+                    className="w-24 px-2.5 py-1.5 rounded-lg bg-[#091229] border border-slate-700 text-xs font-extrabold text-[#f4c86a] tabular-nums focus:border-[#f4c86a] focus:outline-none"
+                  />
+                  <span className="text-xs font-bold text-slate-300">
+                    {getActivePayCurrency(selectedOrder, payLinkRegion)}
+                  </span>
+                </label>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const url = buildOrderPaymentLink(selectedOrder, payLinkRegion, payLinkAmount);
+                    copyAdminText(
+                      url,
+                      isRu
+                        ? 'Персональная ссылка на оплату скопирована!'
+                        : 'Персональне посилання на оплату скопійовано!',
+                    );
+                  }}
+                  className="flex-1 min-w-[200px] min-h-[38px] px-3.5 py-2 rounded-xl bg-[#f4c86a] hover:bg-[#e5b550] text-[#0b1530] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Link2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {isRu ? 'Скопировать ссылку на оплату' : 'Скопіювати посилання на оплату'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const msg = buildOrderPaymentMessage(
+                      selectedOrder,
+                      payLinkRegion,
+                      payLinkAmount,
+                    );
+                    copyAdminText(
+                      msg,
+                      isRu
+                        ? 'Готовое сообщение с реквизитами скопировано!'
+                        : 'Готове повідомлення з реквізитами скопійовано!',
+                    );
+                  }}
+                  className="flex-1 min-w-[200px] min-h-[38px] px-3.5 py-2 rounded-xl bg-[#228a5c] hover:bg-[#1c734c] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Copy className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {isRu ? 'Скопировать сообщение для чата' : 'Скопіювати повідомлення для чату'}
+                  </span>
+                </button>
+
+                <a
+                  href={buildOrderPaymentLink(selectedOrder, payLinkRegion, payLinkAmount)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={isRu ? 'Открыть страницу оплаты' : 'Відкрити сторінку оплати'}
+                  className="min-h-[38px] px-3 py-2 rounded-xl bg-[#091229] hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-[#f4c86a] inline-flex items-center justify-center"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                </a>
+              </div>
             </div>
 
             {/* Child Photos Gallery + Download */}
@@ -1859,6 +2338,15 @@ export function AdminPanel({
                     ))}
                   </div>
                 </>
+              ) : selectedOrder.photoFileName ? (
+                <div className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-500/15 border border-amber-400/35 text-xs font-bold text-amber-200">
+                  <span>📩</span>
+                  <span>
+                    {isRu
+                      ? `Фото: ${selectedOrder.photoFileName}`
+                      : `Фото: ${selectedOrder.photoFileName}`}
+                  </span>
+                </div>
               ) : (
                 <div className="text-xs text-slate-400">
                   {isRu ? 'Фото не прикреплено' : 'Фото не прикріплено'}
@@ -1929,6 +2417,34 @@ export function AdminPanel({
                     onChange={(e) => setEditVideoUrl(e.target.value)}
                     className="w-full min-h-[42px] px-3 rounded-xl bg-[#091229] border border-slate-700 text-sm focus:border-[#f4c86a] focus:outline-none"
                   />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!editVideoUrl.trim()) {
+                        showToast(
+                          isRu
+                            ? 'Сначала вставьте ссылку на готовое видео выше'
+                            : 'Спочатку вставте посилання на готове відео вище',
+                        );
+                        return;
+                      }
+                      const msg = buildReadyVideoMessage(selectedOrder, editVideoUrl);
+                      copyAdminText(
+                        msg,
+                        isRu
+                          ? 'Сообщение с готовым видео скопировано!'
+                          : 'Повідомлення з готовим відео скопійовано!',
+                      );
+                    }}
+                    className="mt-2 w-full min-h-[36px] px-3 py-1.5 rounded-lg bg-[#228a5c]/25 hover:bg-[#228a5c]/40 border border-[#4ade80]/40 text-xs font-extrabold text-[#86efac] inline-flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Copy className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {isRu
+                        ? 'Скопировать сообщение с готовым видео'
+                        : 'Скопіювати повідомлення з готовим відео'}
+                    </span>
+                  </button>
                 </div>
               </div>
 

@@ -29,6 +29,7 @@ import {
   resolveExternalVideoUrl,
   ScenarioFlipCard,
 } from './ScenarioFlipCard';
+import { MagicEffects } from './MagicEffects';
 import type { AdminTab } from './AdminPanel';
 
 interface StorefrontProps {
@@ -51,6 +52,7 @@ interface CompletedOrderSummary {
   currency: string;
   customerEmail: string;
   customerContact: string;
+  sentPhotosLater?: boolean;
 }
 
 const LETTER_TILTS = [-4, 3, -2.5, 4, -3.5, 2.5, -3, 3.5];
@@ -268,6 +270,7 @@ export function Storefront({
   const [customerContact, setCustomerContact] = useState('');
   const [parentConsent, setParentConsent] = useState(false);
   const [photos, setPhotos] = useState<(CompressedImage & { sizeLabel: string })[]>([]);
+  const [sendPhotosLater, setSendPhotosLater] = useState(false);
   const [photoProcessing, setPhotoProcessing] = useState(false);
   const [photoDragging, setPhotoDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -858,7 +861,7 @@ export function Storefront({
         noticeError = t.errors.childPhotoType;
         continue;
       }
-      if (file.size > 10 * 1024 * 1024) {
+      if (file.size > 25 * 1024 * 1024) {
         noticeError = t.errors.childPhotoSize;
         continue;
       }
@@ -879,6 +882,7 @@ export function Storefront({
 
     if (added.length > 0) {
       setPhotos((prev) => [...prev, ...added].slice(0, MAX_ORDER_PHOTOS));
+      setSendPhotosLater(false);
     }
     if (noticeError) {
       setErrors((prev) => ({ ...prev, childPhoto: noticeError }));
@@ -940,7 +944,7 @@ export function Storefront({
       nextErrors.childAge = t.errors.childAge;
     }
     if (!goodDeed.trim()) nextErrors.goodDeed = t.errors.goodDeed;
-    if (photos.length === 0) nextErrors.childPhoto = t.errors.childPhoto;
+    if (photos.length === 0 && !sendPhotosLater) nextErrors.childPhoto = t.errors.childPhoto;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(customerEmail.trim())) {
       nextErrors.customerEmail = t.errors.customerEmail;
     }
@@ -992,7 +996,14 @@ export function Storefront({
           dreamGift: dreamGift.trim(),
           wishes: combinedWishes,
           hasPhoto: photos.length > 0,
-          photoFileName: photos.map((p) => p.fileName).join(', ').slice(0, 200),
+          photoFileName:
+            photos.length > 0
+              ? photos.map((p) => p.fileName).join(', ').slice(0, 200)
+              : sendPhotosLater
+              ? lang === 'ru'
+                ? 'Отправит в Telegram / на почту'
+                : 'Надішле в Telegram / на пошту'
+              : '',
           customerEmail: customerEmail.trim(),
           customerContact: customerContact.trim(),
           parentConsent: true,
@@ -1021,6 +1032,7 @@ export function Storefront({
             customerContact: customerContact.trim(),
             customerEmail: customerEmail.trim(),
             photoCount: photos.length,
+            photoViaMessenger: sendPhotosLater && photos.length === 0,
             wishes: wishes.trim(),
           }),
         });
@@ -1073,6 +1085,7 @@ export function Storefront({
         currency: activeCurrency,
         customerEmail: customerEmail.trim(),
         customerContact: customerContact.trim(),
+        sentPhotosLater: sendPhotosLater && photos.length === 0,
       });
       launchConfetti(80);
       scrollToSection('order-section');
@@ -1095,6 +1108,7 @@ export function Storefront({
     setCustomerContact('');
     setParentConsent(false);
     setPhotos([]);
+    setSendPhotosLater(false);
     setCustomHeroName('');
     setPromoInput('');
     setPromoApplied(false);
@@ -1108,6 +1122,7 @@ export function Storefront({
     <div id="top" className="relative min-h-screen text-[#f8fafc]">
       <canvas ref={snowCanvasRef} className="fixed inset-0 w-full h-full pointer-events-none z-[1]" aria-hidden="true" />
       <canvas ref={confettiCanvasRef} className="fixed inset-0 w-full h-full pointer-events-none z-[90]" aria-hidden="true" />
+      <MagicEffects lang={lang} reducedMotion={reducedMotion} musicUrl={settings.musicUrl} />
 
       <TopGarlandSvg />
 
@@ -1589,15 +1604,23 @@ export function Storefront({
 
                 {/* Send Payment Receipt to Telegram Button */}
                 {(() => {
+                  const basePrefill = t.thankReceiptPrefill(
+                    completedOrder.orderNumber,
+                    completedOrder.childName,
+                    completedOrder.totalPrice,
+                    completedOrder.currency,
+                  );
+                  const prefillMsg = completedOrder.sentPhotosLater
+                    ? `${basePrefill} ${
+                        lang === 'ru'
+                          ? 'Также прикрепляю фото ребёнка 📸'
+                          : 'Також додаю фото дитини 📸'
+                      }`
+                    : basePrefill;
                   const receiptUrl = buildSafeTelegramUrl(
                     settings.telegramUrl,
                     settings.telegramHandle,
-                    t.thankReceiptPrefill(
-                      completedOrder.orderNumber,
-                      completedOrder.childName,
-                      completedOrder.totalPrice,
-                      completedOrder.currency,
-                    ),
+                    prefillMsg,
                   );
                   if (!receiptUrl) return null;
                   return (
@@ -1863,6 +1886,29 @@ export function Storefront({
                           </div>
                         )}
                       </div>
+
+                      <label className="mt-2.5 flex items-start gap-2.5 cursor-pointer rounded-xl bg-[#09142c]/65 border border-[#f4c86a]/18 px-3.5 py-2.5 hover:border-[#f4c86a]/45 transition-colors">
+                        <input
+                          type="checkbox"
+                          checked={sendPhotosLater}
+                          onChange={(e) => {
+                            setSendPhotosLater(e.target.checked);
+                            if (e.target.checked) {
+                              setErrors((p) => ({ ...p, childPhoto: '' }));
+                            }
+                          }}
+                          className="mt-0.5 w-4 h-4 rounded accent-[#f4c86a] shrink-0"
+                        />
+                        <span className="text-xs text-[#d5e0f4] leading-relaxed">
+                          <span className="font-bold text-white">{t.photoLaterLabel}</span>
+                          {sendPhotosLater && (
+                            <span className="block text-[#86efac] font-semibold mt-1">
+                              {t.photoLaterNote}
+                            </span>
+                          )}
+                        </span>
+                      </label>
+
                       {errors.childPhoto && <p className="text-xs font-bold text-[#ff8b94] mt-1">{errors.childPhoto}</p>}
                     </div>
 

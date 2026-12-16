@@ -112,7 +112,7 @@ export async function createOrderWithPhotos(
 
   const photoFileSummary =
     safePhotos.length === 0
-      ? ''
+      ? orderData.photoFileName || ''
       : safePhotos.length === 1
       ? safePhotos[0].fileName
       : `${safePhotos.length} фото: ${safePhotos.map((p) => p.fileName).join(', ')}`;
@@ -229,6 +229,7 @@ export async function seedDefaultCatalogToFirestore(): Promise<void> {
     formspreeEndpoint: DEFAULT_SETTINGS.formspreeEndpoint,
     promoCode: DEFAULT_SETTINGS.promoCode,
     promoDiscountPercent: DEFAULT_SETTINGS.promoDiscountPercent,
+    musicUrl: DEFAULT_SETTINGS.musicUrl,
     catalogSeeded: true,
     updatedAt: serverTimestamp(),
   });
@@ -362,6 +363,7 @@ export async function saveSiteSettings(settings: SiteSettings): Promise<void> {
       formspreeEndpoint: (settings.formspreeEndpoint || '').trim().slice(0, 300),
       promoCode: (settings.promoCode || '').trim().toUpperCase().slice(0, 40),
       promoDiscountPercent: Math.max(0, Math.min(90, Number(settings.promoDiscountPercent) || 0)),
+      musicUrl: (settings.musicUrl || '').trim().slice(0, 400),
       catalogSeeded: Boolean(settings.catalogSeeded),
       updatedAt: serverTimestamp(),
     });
@@ -593,6 +595,169 @@ export async function fetchScenarioVideoBlobUrl(
     return blobUrl;
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, `scenarios/${scenarioId}/videoChunks`);
+  }
+}
+
+// ================= SITE BACKGROUND MUSIC UPLOAD / CHUNKED STORAGE =================
+
+const AUDIO_CHUNK_CHARS = 480_000;
+export const MAX_AUDIO_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
+
+const ALLOWED_AUDIO_MIMES = [
+  'audio/mpeg',
+  'audio/mp4',
+  'audio/ogg',
+  'audio/wav',
+  'audio/webm',
+] as const;
+
+type AllowedAudioMime = (typeof ALLOWED_AUDIO_MIMES)[number];
+
+const audioBlobCache = new Map<string, string>();
+
+export function isUploadedAudioUrl(url?: string): boolean {
+  return Boolean(url && url.startsWith('uploaded-audio://'));
+}
+
+export function parseUploadedAudioRef(url?: string): {
+  chunks: number;
+  mimeType: string;
+  fileName: string;
+  version: string;
+} | null {
+  if (!url || !url.startsWith('uploaded-audio://')) return null;
+  try {
+    const queryStr = url.slice('uploaded-audio://'.length);
+    const params = new URLSearchParams(queryStr);
+    const chunks = Number(params.get('chunks') || '0');
+    const mimeType = params.get('mime') || 'audio/mpeg';
+    const fileName = params.get('name') || 'song.mp3';
+    const version = params.get('v') || '1';
+    if (!Number.isFinite(chunks) || chunks < 1) return null;
+    return { chunks, mimeType, fileName, version };
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteSiteMusicChunks(): Promise<void> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'settings', 'site', 'musicChunks'), limit(35)),
+    );
+    if (snap.empty) return;
+    const batch = writeBatch(db);
+    snap.docs.forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  } catch {
+    // Non-fatal if no chunks exist
+  }
+}
+
+export async function uploadSiteMusicChunks(
+  file: File,
+  onProgress?: (percent: number) => void,
+): Promise<string> {
+  const lowerName = (file.name || '').toLowerCase();
+  const normalizedType =
+    file.type === 'audio/mp3'
+      ? 'audio/mpeg'
+      : file.type === 'audio/x-m4a' || file.type === 'audio/m4a'
+      ? 'audio/mp4'
+      : file.type === 'audio/x-wav'
+      ? 'audio/wav'
+      : file.type;
+
+  const mime: AllowedAudioMime = ALLOWED_AUDIO_MIMES.includes(
+    normalizedType as AllowedAudioMime,
+  )
+    ? (normalizedType as AllowedAudioMime)
+    : lowerName.endsWith('.m4a') || lowerName.endsWith('.mp4')
+    ? 'audio/mp4'
+    : lowerName.endsWith('.ogg')
+    ? 'audio/ogg'
+    : lowerName.endsWith('.wav')
+    ? 'audio/wav'
+    : lowerName.endsWith('.webm')
+    ? 'audio/webm'
+    : 'audio/mpeg';
+
+  if (file.size > MAX_AUDIO_FILE_BYTES) {
+    throw new Error('AUDIO_TOO_LARGE');
+  }
+
+  onProgress?.(5);
+  const buffer = await file.arrayBuffer();
+  const base64 = arrayBufferToBase64(buffer);
+  const totalChunks = Math.ceil(base64.length / AUDIO_CHUNK_CHARS);
+  if (totalChunks < 1 || totalChunks > 30) {
+    throw new Error('AUDIO_TOO_LARGE');
+  }
+
+  const safeName = (file.name || 'holiday-song.mp3').slice(0, 120);
+
+  await deleteSiteMusicChunks();
+
+  for (let i = 0; i < totalChunks; i++) {
+    const slice = base64.slice(i * AUDIO_CHUNK_CHARS, (i + 1) * AUDIO_CHUNK_CHARS);
+    try {
+      await setDoc(doc(db, 'settings', 'site', 'musicChunks', `chunk_${i}`), {
+        index: i,
+        totalChunks,
+        mimeType: mime,
+        fileName: safeName,
+        data: slice,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `settings/site/musicChunks/chunk_${i}`);
+    }
+    onProgress?.(Math.min(98, Math.round(10 + ((i + 1) / totalChunks) * 88)));
+  }
+
+  const version = String(Date.now());
+  const params = new URLSearchParams({
+    chunks: String(totalChunks),
+    mime,
+    name: safeName.slice(0, 60),
+    v: version,
+  });
+  const refUrl = `uploaded-audio://${params.toString()}`;
+
+  const localBlobUrl = URL.createObjectURL(new Blob([buffer], { type: mime }));
+  audioBlobCache.set(refUrl, localBlobUrl);
+  onProgress?.(100);
+  return refUrl;
+}
+
+export async function fetchSiteMusicBlobUrl(musicUrl: string): Promise<string> {
+  const cached = audioBlobCache.get(musicUrl);
+  if (cached) return cached;
+
+  const parsed = parseUploadedAudioRef(musicUrl);
+  if (!parsed) {
+    throw new Error('Invalid uploaded audio reference');
+  }
+
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'settings', 'site', 'musicChunks'), limit(35)),
+    );
+    const chunks = snap.docs
+      .map((d) => d.data() as { index: number; data: string; mimeType: string })
+      .sort((a, b) => a.index - b.index);
+
+    if (chunks.length === 0) {
+      throw new Error('Audio chunks not found');
+    }
+
+    const combinedBase64 = chunks.map((c) => c.data).join('');
+    const blob = base64ToBlob(combinedBase64, chunks[0].mimeType || parsed.mimeType);
+    const blobUrl = URL.createObjectURL(blob);
+    audioBlobCache.set(musicUrl, blobUrl);
+    return blobUrl;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'settings/site/musicChunks');
   }
 }
 

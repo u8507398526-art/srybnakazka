@@ -20,6 +20,7 @@ export const DEFAULT_SETTINGS: SiteSettings = {
   formspreeEndpoint: '',
   promoCode: '',
   promoDiscountPercent: 0,
+  musicUrl: '',
   catalogSeeded: false,
 };
 
@@ -317,6 +318,8 @@ export const STOREFRONT_I18N: Record<
     uploadProcessing: string;
     uploadFormatHint: string;
     uploadRemove: string;
+    photoLaterLabel: string;
+    photoLaterNote: string;
     labelWishes: string;
     phWishes: string;
     labelEmail: string;
@@ -497,8 +500,10 @@ export const STOREFRONT_I18N: Record<
     uploadBtnText: 'Натисніть або перетягніть фото сюди (можна кілька)',
     uploadAddMore: 'Додати ще фото',
     uploadProcessing: 'Обробляємо фото…',
-    uploadFormatHint: 'JPG, PNG або WebP до 10 МБ кожне · можна додати від 1 до 5 фото',
+    uploadFormatHint: 'JPG, PNG або WebP до 25 МБ кожне (стискається автоматично) · від 1 до 5 фото',
     uploadRemove: 'Видалити',
+    photoLaterLabel: 'Надішлю фото в Telegram або на пошту після замовлення (якщо файл завеликий або не завантажується)',
+    photoLaterNote: 'Чудово! Просто оформіть замовлення, а фото надішліть нам у Telegram або на пошту разом із номером замовлення.',
     labelWishes: 'Побажання',
     phWishes: 'Наприклад: наголосити, що дитина дуже смілива, або згадати молодшого братика',
     labelEmail: 'Email',
@@ -608,9 +613,9 @@ export const STOREFRONT_I18N: Record<
       childVocative: 'Вкажіть ім’я в кличному відмінку (наприклад: Соломіє, Максиме).',
       childAge: 'Вкажіть вік дитини (число від 0 до 12).',
       goodDeed: 'Розкажіть хоча б кількома словами про добру справу дитини.',
-      childPhoto: 'Будь ласка, завантажте хоча б 1 фото дитини (JPG, PNG або WebP до 10 МБ).',
-      childPhotoType: 'Підтримуються лише зображення JPG, PNG або WebP.',
-      childPhotoSize: 'Розмір фото перевищує 10 МБ. Оберіть менший файл.',
+      childPhoto: 'Завантажте хоча б 1 фото дитини або поставте галочку нижче, щоб надіслати фото в Telegram / на пошту.',
+      childPhotoType: 'Підтримуються JPG, PNG або WebP. Якщо у вас інший формат (наприклад, HEIC з iPhone) — поставте галочку нижче й надішліть фото в Telegram.',
+      childPhotoSize: 'Розмір фото перевищує 25 МБ. Поставте галочку нижче — ви зможете надіслати фото прямо в Telegram.',
       childPhotoLimit: (max) => `Можна завантажити щонайбільше ${max} фото на одне замовлення.`,
       customerEmail: 'Введіть коректну електронну адресу (наприклад: name@example.com).',
       customerContact: 'Вкажіть номер телефону або нік у Telegram для зв’язку.',
@@ -724,8 +729,10 @@ export const STOREFRONT_I18N: Record<
     uploadBtnText: 'Нажмите или перетащите фото сюда (можно несколько)',
     uploadAddMore: 'Добавить ещё фото',
     uploadProcessing: 'Обрабатываем фото…',
-    uploadFormatHint: 'JPG, PNG или WebP до 10 МБ каждое · можно загрузить от 1 до 5 фото',
+    uploadFormatHint: 'JPG, PNG или WebP до 25 МБ каждое (сжимается автоматически) · от 1 до 5 фото',
     uploadRemove: 'Удалить',
+    photoLaterLabel: 'Отправлю фото в Telegram или на почту после заказа (если файл слишком большой или не загружается)',
+    photoLaterNote: 'Отлично! Просто оформите заказ, а фото отправьте нам в Telegram или на почту вместе с номером заказа.',
     labelWishes: 'Пожелания',
     phWishes: 'Например: подчеркнуть, что ребёнок очень смелый, или упомянуть младшего братика',
     labelEmail: 'Email',
@@ -835,9 +842,9 @@ export const STOREFRONT_I18N: Record<
       childVocative: 'Укажите, как герой должен обращаться к ребёнку.',
       childAge: 'Укажите возраст ребёнка (число от 0 до 12).',
       goodDeed: 'Расскажите хотя бы в нескольких словах о добром деле ребёнка.',
-      childPhoto: 'Пожалуйста, загрузите хотя бы 1 фото ребёнка (JPG, PNG или WebP до 10 МБ).',
-      childPhotoType: 'Поддерживаются только изображения JPG, PNG или WebP.',
-      childPhotoSize: 'Размер фото превышает 10 МБ. Выберите файл поменьше.',
+      childPhoto: 'Загрузите хотя бы 1 фото ребёнка или отметьте галочку ниже, чтобы отправить фото в Telegram / на почту.',
+      childPhotoType: 'Поддерживаются JPG, PNG или WebP. Если у вас другой формат (например, HEIC с iPhone) — отметьте галочку ниже и отправьте фото в Telegram.',
+      childPhotoSize: 'Размер фото превышает 25 МБ. Отметьте галочку ниже — вы сможете прислать фото прямо в Telegram.',
       childPhotoLimit: (max) => `Можно загрузить максимум ${max} фото в один заказ.`,
       customerEmail: 'Введите корректный email (например: name@example.com).',
       customerContact: 'Укажите номер телефона или ник в Telegram для связи.',
