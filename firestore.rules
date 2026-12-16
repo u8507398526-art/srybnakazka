@@ -1,0 +1,291 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net — default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'u8507398526@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // 3. Entity Validation Blueprints (synchronized with firebase-blueprint.json)
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll([
+          'baseScenarioPrice', 'extraHeroPrice', 'baseScenarioPricePln', 'extraHeroPricePln',
+          'maxHeroes', 'currency', 'contactEmail', 'telegramHandle', 'telegramUrl',
+          'paymentLink', 'paymentLinkPl', 'privatCardUa', 'blikPhonePl', 'bankAccountPl',
+          'paymentNoteUa', 'paymentNotePl',
+          'formspreeEndpoint', 'promoCode', 'promoDiscountPercent',
+          'catalogSeeded', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'baseScenarioPrice', 'extraHeroPrice', 'baseScenarioPricePln', 'extraHeroPricePln',
+          'maxHeroes', 'currency', 'contactEmail', 'telegramHandle', 'telegramUrl',
+          'paymentLink', 'paymentLinkPl', 'privatCardUa', 'blikPhonePl', 'bankAccountPl',
+          'paymentNoteUa', 'paymentNotePl',
+          'formspreeEndpoint', 'promoCode', 'promoDiscountPercent',
+          'catalogSeeded', 'updatedAt'
+        ])
+        && data.baseScenarioPrice is number && data.baseScenarioPrice >= 0 && data.baseScenarioPrice <= 100000
+        && data.extraHeroPrice is number && data.extraHeroPrice >= 0 && data.extraHeroPrice <= 50000
+        && data.baseScenarioPricePln is number && data.baseScenarioPricePln >= 0 && data.baseScenarioPricePln <= 100000
+        && data.extraHeroPricePln is number && data.extraHeroPricePln >= 0 && data.extraHeroPricePln <= 50000
+        && data.maxHeroes is number && data.maxHeroes >= 1 && data.maxHeroes <= 10
+        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 16
+        && data.contactEmail is string && data.contactEmail.size() <= 160
+        && data.telegramHandle is string && data.telegramHandle.size() <= 80
+        && data.telegramUrl is string && data.telegramUrl.size() <= 240
+        && data.paymentLink is string && data.paymentLink.size() <= 500
+        && data.paymentLinkPl is string && data.paymentLinkPl.size() <= 500
+        && data.privatCardUa is string && data.privatCardUa.size() <= 64
+        && data.blikPhonePl is string && data.blikPhonePl.size() <= 40
+        && data.bankAccountPl is string && data.bankAccountPl.size() <= 64
+        && data.paymentNoteUa is string && data.paymentNoteUa.size() <= 300
+        && data.paymentNotePl is string && data.paymentNotePl.size() <= 300
+        && data.formspreeEndpoint is string && data.formspreeEndpoint.size() <= 300
+        && data.promoCode is string && data.promoCode.size() <= 40
+        && data.promoDiscountPercent is number && data.promoDiscountPercent >= 0 && data.promoDiscountPercent <= 90
+        && data.catalogSeeded is bool
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidScenario(data) {
+      return data.keys().hasAll([
+          'titleUk', 'titleRu', 'descUk', 'descRu', 'durationUk', 'durationRu',
+          'priceOverride', 'iconKey', 'imageUrl', 'videoPreviewUrl',
+          'active', 'sortOrder', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'titleUk', 'titleRu', 'descUk', 'descRu', 'durationUk', 'durationRu',
+          'priceOverride', 'iconKey', 'imageUrl', 'videoPreviewUrl',
+          'active', 'sortOrder', 'updatedAt'
+        ])
+        && data.titleUk is string && data.titleUk.size() >= 1 && data.titleUk.size() <= 120
+        && data.titleRu is string && data.titleRu.size() >= 1 && data.titleRu.size() <= 120
+        && data.descUk is string && data.descUk.size() >= 1 && data.descUk.size() <= 400
+        && data.descRu is string && data.descRu.size() >= 1 && data.descRu.size() <= 400
+        && data.durationUk is string && data.durationUk.size() >= 1 && data.durationUk.size() <= 40
+        && data.durationRu is string && data.durationRu.size() >= 1 && data.durationRu.size() <= 40
+        && data.priceOverride is number && data.priceOverride >= 0 && data.priceOverride <= 100000
+        && data.iconKey is string && data.iconKey.size() <= 40
+        && data.imageUrl is string && data.imageUrl.size() <= 250000
+        && data.videoPreviewUrl is string && data.videoPreviewUrl.size() <= 400
+        && data.active is bool
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidVideoChunk(data) {
+      return data.keys().hasAll(['index', 'totalChunks', 'mimeType', 'fileName', 'data', 'updatedAt'])
+        && data.keys().hasOnly(['index', 'totalChunks', 'mimeType', 'fileName', 'data', 'updatedAt'])
+        && data.index is number && data.index >= 0 && data.index <= 29
+        && data.totalChunks is number && data.totalChunks >= 1 && data.totalChunks <= 30
+        && data.mimeType is string && data.mimeType in ['video/mp4', 'video/webm', 'video/quicktime']
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 520000
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidHero(data) {
+      return data.keys().hasAll([
+          'nameUk', 'nameRu', 'descUk', 'descRu',
+          'svgKey', 'imageUrl', 'active', 'sortOrder', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'nameUk', 'nameRu', 'descUk', 'descRu',
+          'svgKey', 'imageUrl', 'active', 'sortOrder', 'updatedAt'
+        ])
+        && data.nameUk is string && data.nameUk.size() >= 1 && data.nameUk.size() <= 100
+        && data.nameRu is string && data.nameRu.size() >= 1 && data.nameRu.size() <= 100
+        && data.descUk is string && data.descUk.size() >= 1 && data.descUk.size() <= 220
+        && data.descRu is string && data.descRu.size() >= 1 && data.descRu.size() <= 220
+        && data.svgKey is string && data.svgKey.size() <= 40
+        && data.imageUrl is string && data.imageUrl.size() <= 250000
+        && data.active is bool
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidOrderStatus(status) {
+      return status in ['new', 'confirmed', 'paid', 'in_progress', 'done', 'cancelled'];
+    }
+
+    function isValidOrderShape(data) {
+      return data.keys().hasAll([
+          'orderNumber', 'status', 'language', 'scenarioId', 'scenarioTitle',
+          'heroesNames', 'basePrice', 'extraCost', 'discountAmount', 'promoCodeUsed',
+          'totalPrice', 'currency', 'childName', 'childVocative', 'childAge',
+          'goodDeed', 'dreamGift', 'wishes', 'hasPhoto', 'photoFileName',
+          'customerEmail', 'customerContact', 'parentConsent',
+          'adminNotes', 'deliveryVideoUrl', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderNumber', 'status', 'language', 'scenarioId', 'scenarioTitle',
+          'heroesNames', 'basePrice', 'extraCost', 'discountAmount', 'promoCodeUsed',
+          'totalPrice', 'currency', 'childName', 'childVocative', 'childAge',
+          'goodDeed', 'dreamGift', 'wishes', 'hasPhoto', 'photoFileName',
+          'customerEmail', 'customerContact', 'parentConsent',
+          'adminNotes', 'deliveryVideoUrl', 'createdAt', 'updatedAt'
+        ])
+        && data.orderNumber is string && data.orderNumber.size() >= 4 && data.orderNumber.size() <= 32
+        && data.orderNumber.matches('^NY-[0-9]{6}$')
+        && data.status is string && isValidOrderStatus(data.status)
+        && data.language is string && data.language in ['uk', 'ru']
+        && data.scenarioId is string && data.scenarioId.size() >= 1 && data.scenarioId.size() <= 128
+        && data.scenarioTitle is string && data.scenarioTitle.size() >= 1 && data.scenarioTitle.size() <= 140
+        && data.heroesNames is list && data.heroesNames.size() >= 1 && data.heroesNames.size() <= 5
+        && data.heroesNames[0] is string && data.heroesNames[0].size() >= 1 && data.heroesNames[0].size() <= 100
+        && data.basePrice is number && data.basePrice >= 0 && data.basePrice <= 100000
+        && data.extraCost is number && data.extraCost >= 0 && data.extraCost <= 100000
+        && data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= 100000
+        && data.promoCodeUsed is string && data.promoCodeUsed.size() <= 40
+        && data.totalPrice is number && data.totalPrice >= 0 && data.totalPrice <= 200000
+        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 16
+        && data.childName is string && data.childName.size() >= 1 && data.childName.size() <= 100
+        && data.childVocative is string && data.childVocative.size() >= 1 && data.childVocative.size() <= 120
+        && data.childAge is number && data.childAge >= 1 && data.childAge <= 18
+        && data.goodDeed is string && data.goodDeed.size() >= 1 && data.goodDeed.size() <= 1200
+        && data.dreamGift is string && data.dreamGift.size() <= 300
+        && data.wishes is string && data.wishes.size() <= 1200
+        && data.hasPhoto is bool
+        && data.photoFileName is string && data.photoFileName.size() <= 200
+        && data.customerEmail is string && data.customerEmail.size() >= 5 && data.customerEmail.size() <= 160
+        && data.customerContact is string && data.customerContact.size() >= 2 && data.customerContact.size() <= 140
+        && data.parentConsent is bool && data.parentConsent == true
+        && data.adminNotes is string && data.adminNotes.size() <= 2000
+        && data.deliveryVideoUrl is string && data.deliveryVideoUrl.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrderCreate(data) {
+      return isValidOrderShape(data)
+        && data.status == 'new'
+        && data.adminNotes == ''
+        && data.deliveryVideoUrl == ''
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function isValidOrderPhoto(data) {
+      return data.keys().hasAll(['dataUrl', 'fileName', 'mimeType', 'createdAt'])
+        && data.keys().hasOnly(['dataUrl', 'fileName', 'mimeType', 'createdAt'])
+        && data.dataUrl is string && data.dataUrl.size() >= 20 && data.dataUrl.size() <= 350000
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200
+        && data.mimeType is string && data.mimeType in ['image/jpeg', 'image/png', 'image/webp']
+        && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    function isValidAdminDoc(data) {
+      return data.keys().hasAll(['email', 'addedAt'])
+        && data.keys().hasOnly(['email', 'addedAt'])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.addedAt is timestamp && data.addedAt == request.time;
+    }
+
+    // 4. Collection Rules
+
+    // Public storefront settings (/settings/site)
+    match /settings/{settingId} {
+      allow get: if settingId == 'site';
+      allow create, update: if isVerified() && settingId == 'site' && isValidSiteSettings(incoming()) && isAdmin();
+      allow delete: if false;
+    }
+
+    // Public scenarios catalog
+    match /scenarios/{scenarioId} {
+      allow get: if isValidId(scenarioId);
+      allow list: if isAdmin() || resource.data.active == true;
+      allow create, update: if isVerified() && isValidId(scenarioId) && isValidScenario(incoming()) && isAdmin();
+      allow delete: if isVerified() && isValidId(scenarioId) && isAdmin();
+
+      // Uploaded preview video chunks for the back of scenario flip-cards
+      match /videoChunks/{chunkId} {
+        allow get: if isValidId(scenarioId) && isValidId(chunkId);
+        allow list: if isValidId(scenarioId);
+        allow create, update: if isVerified() && isValidId(scenarioId) && isValidId(chunkId) && isValidVideoChunk(incoming()) && isAdmin();
+        allow delete: if isVerified() && isValidId(scenarioId) && isValidId(chunkId) && isAdmin();
+      }
+    }
+
+    // Public heroes catalog
+    match /heroes/{heroId} {
+      allow get: if isValidId(heroId);
+      allow list: if isAdmin() || resource.data.active == true;
+      allow create, update: if isVerified() && isValidId(heroId) && isValidHero(incoming()) && isAdmin();
+      allow delete: if isVerified() && isValidId(heroId) && isAdmin();
+    }
+
+    // CRM Orders (Strict PII protection: only verified admins can read/update/delete)
+    match /orders/{orderId} {
+      allow get: if isVerified() && isValidId(orderId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(orderId) && isValidOrderCreate(incoming());
+      allow update: if isVerified()
+        && isValidId(orderId)
+        && isValidOrderShape(incoming())
+        && isAdmin()
+        && incoming().createdAt == existing().createdAt
+        && incoming().orderNumber == existing().orderNumber
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'adminNotes', 'deliveryVideoUrl', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(orderId) && isAdmin();
+
+      // Attached child photos subcollection (up to 5 photos, created atomically with parent order)
+      match /media/{mediaId} {
+        allow get: if isVerified()
+          && isValidId(orderId)
+          && mediaId in ['photo', 'photo_0', 'photo_1', 'photo_2', 'photo_3', 'photo_4']
+          && isAdmin();
+        allow list: if isAdmin();
+        allow create: if isValidId(orderId)
+          && mediaId in ['photo', 'photo_0', 'photo_1', 'photo_2', 'photo_3', 'photo_4']
+          && isValidOrderPhoto(incoming())
+          && !exists(/databases/$(database)/documents/orders/$(orderId))
+          && existsAfter(/databases/$(database)/documents/orders/$(orderId));
+        allow update: if false;
+        allow delete: if isVerified()
+          && isValidId(orderId)
+          && mediaId in ['photo', 'photo_0', 'photo_1', 'photo_2', 'photo_3', 'photo_4']
+          && isAdmin();
+      }
+    }
+
+    // Admin allowlist
+    match /admins/{uid} {
+      allow get: if isVerified() && isValidId(uid) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isVerified() && isValidId(uid) && isValidAdminDoc(incoming()) && isAdmin();
+      allow delete: if isVerified() && isValidId(uid) && isAdmin();
+    }
+  }
+}

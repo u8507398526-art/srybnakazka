@@ -1,0 +1,249 @@
+{
+  "entities": {
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Public storefront pricing, contact links, optional payment URL, promo discount, and optional Formspree endpoint.",
+      "type": "object",
+      "properties": {
+        "baseScenarioPrice": { "type": "number", "description": "Default base scenario price in UAH." },
+        "extraHeroPrice": { "type": "number", "description": "Additional cost per extra hero beyond the first in UAH." },
+        "baseScenarioPricePln": { "type": "number", "description": "Optional base scenario price in PLN for Poland (0 = use UAH)." },
+        "extraHeroPricePln": { "type": "number", "description": "Optional extra hero price in PLN for Poland (0 = use UAH)." },
+        "maxHeroes": { "type": "number", "description": "Maximum number of heroes selectable per order." },
+        "currency": { "type": "string", "maxLength": 16, "description": "Currency label shown on storefront for Ukraine." },
+        "contactEmail": { "type": "string", "maxLength": 160, "description": "Public support email." },
+        "telegramHandle": { "type": "string", "maxLength": 80, "description": "Public Telegram handle." },
+        "telegramUrl": { "type": "string", "maxLength": 240, "description": "Public Telegram URL." },
+        "paymentLink": { "type": "string", "maxLength": 500, "description": "Optional Ukraine PrivatBank / Privat24 / LiqPay payment URL." },
+        "paymentLinkPl": { "type": "string", "maxLength": 500, "description": "Optional Poland mBank / BLIK payment URL." },
+        "privatCardUa": { "type": "string", "maxLength": 64, "description": "Optional Ukraine PrivatBank card number shown after checkout with copy button." },
+        "blikPhonePl": { "type": "string", "maxLength": 40, "description": "Poland mBank BLIK phone number shown after checkout with copy button." },
+        "bankAccountPl": { "type": "string", "maxLength": 64, "description": "Optional Poland mBank account / IBAN shown after checkout with copy button." },
+        "paymentNoteUa": { "type": "string", "maxLength": 300, "description": "Optional payment instructions for Ukraine (PrivatBank)." },
+        "paymentNotePl": { "type": "string", "maxLength": 300, "description": "Optional payment instructions for Poland (mBank / BLIK)." },
+        "formspreeEndpoint": { "type": "string", "maxLength": 300, "description": "Optional Formspree webhook endpoint." },
+        "promoCode": { "type": "string", "maxLength": 40, "description": "Optional active promo code." },
+        "promoDiscountPercent": { "type": "number", "description": "Promo code discount percentage (0-90)." },
+        "catalogSeeded": { "type": "boolean", "description": "Sentinel flag indicating initial catalog has been seeded." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update." }
+      },
+      "required": [
+        "baseScenarioPrice",
+        "extraHeroPrice",
+        "baseScenarioPricePln",
+        "extraHeroPricePln",
+        "maxHeroes",
+        "currency",
+        "contactEmail",
+        "telegramHandle",
+        "telegramUrl",
+        "paymentLink",
+        "paymentLinkPl",
+        "privatCardUa",
+        "blikPhonePl",
+        "bankAccountPl",
+        "paymentNoteUa",
+        "paymentNotePl",
+        "formspreeEndpoint",
+        "promoCode",
+        "promoDiscountPercent",
+        "catalogSeeded",
+        "updatedAt"
+      ]
+    },
+    "Scenario": {
+      "title": "Scenario",
+      "description": "A selectable bilingual video greeting scenario managed in the Admin CMS.",
+      "type": "object",
+      "properties": {
+        "titleUk": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "titleRu": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "descUk": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "descRu": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "durationUk": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "durationRu": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "priceOverride": { "type": "number", "description": "0 means inherit SiteSettings.baseScenarioPrice; >0 overrides price." },
+        "iconKey": { "type": "string", "maxLength": 40 },
+        "imageUrl": { "type": "string", "maxLength": 250000, "description": "Optional uploaded compressed image data URL or https URL." },
+        "videoPreviewUrl": { "type": "string", "maxLength": 400, "description": "Optional preview video link (YouTube/Vimeo/MP4)." },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "titleUk",
+        "titleRu",
+        "descUk",
+        "descRu",
+        "durationUk",
+        "durationRu",
+        "priceOverride",
+        "iconKey",
+        "imageUrl",
+        "videoPreviewUrl",
+        "active",
+        "sortOrder",
+        "updatedAt"
+      ]
+    },
+    "Hero": {
+      "title": "Hero",
+      "description": "A selectable bilingual fairy-tale character with optional uploaded custom illustration.",
+      "type": "object",
+      "properties": {
+        "nameUk": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "nameRu": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "descUk": { "type": "string", "minLength": 1, "maxLength": 220 },
+        "descRu": { "type": "string", "minLength": 1, "maxLength": 220 },
+        "svgKey": { "type": "string", "maxLength": 40 },
+        "imageUrl": { "type": "string", "maxLength": 250000, "description": "Custom uploaded compressed illustration data URL or external https URL." },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "nameUk",
+        "nameRu",
+        "descUk",
+        "descRu",
+        "svgKey",
+        "imageUrl",
+        "active",
+        "sortOrder",
+        "updatedAt"
+      ]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer video greeting order managed in the Admin CRM. Contains PII; readable and editable only by admins.",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^NY-[0-9]{6}$" },
+        "status": {
+          "type": "string",
+          "enum": ["new", "confirmed", "paid", "in_progress", "done", "cancelled"]
+        },
+        "language": { "type": "string", "enum": ["uk", "ru"] },
+        "scenarioId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "scenarioTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "heroesNames": { "type": "array", "description": "Bounded list of 1 to 5 hero names." },
+        "basePrice": { "type": "number" },
+        "extraCost": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "promoCodeUsed": { "type": "string", "maxLength": 40 },
+        "totalPrice": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 16 },
+        "childName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "childVocative": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "childAge": { "type": "number" },
+        "goodDeed": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "dreamGift": { "type": "string", "maxLength": 300 },
+        "wishes": { "type": "string", "maxLength": 1200 },
+        "hasPhoto": { "type": "boolean" },
+        "photoFileName": { "type": "string", "maxLength": 200 },
+        "customerEmail": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "customerContact": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "parentConsent": { "type": "boolean" },
+        "adminNotes": { "type": "string", "maxLength": 2000 },
+        "deliveryVideoUrl": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderNumber",
+        "status",
+        "language",
+        "scenarioId",
+        "scenarioTitle",
+        "heroesNames",
+        "basePrice",
+        "extraCost",
+        "discountAmount",
+        "promoCodeUsed",
+        "totalPrice",
+        "currency",
+        "childName",
+        "childVocative",
+        "childAge",
+        "goodDeed",
+        "dreamGift",
+        "wishes",
+        "hasPhoto",
+        "photoFileName",
+        "customerEmail",
+        "customerContact",
+        "parentConsent",
+        "adminNotes",
+        "deliveryVideoUrl",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderPhoto": {
+      "title": "OrderPhoto",
+      "description": "Compressed child photo stored separately from the order list to keep CRM list queries fast and isolate binary PII.",
+      "type": "object",
+      "properties": {
+        "dataUrl": { "type": "string", "minLength": 20, "maxLength": 350000 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "mimeType": { "type": "string", "enum": ["image/jpeg", "image/png", "image/webp"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dataUrl", "fileName", "mimeType", "createdAt"]
+    },
+    "ScenarioVideoChunk": {
+      "title": "ScenarioVideoChunk",
+      "description": "Chunked base64 payload of a preview video uploaded by the admin for the back of a scenario flip-card.",
+      "type": "object",
+      "properties": {
+        "index": { "type": "number", "description": "Zero-based chunk index (0..29)." },
+        "totalChunks": { "type": "number", "description": "Total number of chunks in this video (1..30)." },
+        "mimeType": { "type": "string", "enum": ["video/mp4", "video/webm", "video/quicktime"] },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "data": { "type": "string", "minLength": 1, "maxLength": 520000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["index", "totalChunks", "mimeType", "fileName", "data", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized admin record granting CRM and CMS access.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "addedAt"]
+    }
+  },
+  "firestore": {
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Singleton public storefront settings document at /settings/site."
+    },
+    "/scenarios/{scenarioId}": {
+      "schema": { "$ref": "#/entities/Scenario" },
+      "description": "Public catalog of video greeting scenarios editable by admins."
+    },
+    "/scenarios/{scenarioId}/videoChunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/ScenarioVideoChunk" },
+      "description": "Publicly readable video preview chunks uploaded by admins for scenario flip-cards."
+    },
+    "/heroes/{heroId}": {
+      "schema": { "$ref": "#/entities/Hero" },
+      "description": "Public catalog of fairy-tale heroes with custom illustrations editable by admins."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "CRM orders submitted by parents; readable/updatable/deletable strictly by verified admins."
+    },
+    "/orders/{orderId}/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/OrderPhoto" },
+      "description": "Attached child photos stored at /orders/{orderId}/media/{photo|photo_0..photo_4} (up to 5 photos); created atomically with the parent order."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Additional admin user allowlist managed strictly by verified admins."
+    }
+  }
+}

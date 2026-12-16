@@ -1,0 +1,6 @@
+{
+  "name": "Лист із Нового року",
+  "description": "Персональні новорічно-різдвяні відеопривітання від казкових героїв для дітей 4–10 років.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
