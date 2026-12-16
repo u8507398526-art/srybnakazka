@@ -15,6 +15,7 @@ interface ApiResponse {
 }
 
 interface OrderNotifyPayload {
+  mode?: unknown;
   orderNumber?: unknown;
   childName?: unknown;
   childVocative?: unknown;
@@ -33,7 +34,7 @@ interface OrderNotifyPayload {
 }
 
 const RATE_WINDOW_MS = 10 * 60 * 1000; // 10 minutes
-const RATE_MAX_REQUESTS = 10;
+const RATE_MAX_REQUESTS = 15;
 const ipHits = new Map<string, number[]>();
 
 function getEnvVar(name: string): string {
@@ -49,6 +50,11 @@ function getHeader(req: ApiRequest, name: string): string {
   const val = req.headers[name] ?? req.headers[name.toLowerCase()];
   if (Array.isArray(val)) return (val[0] || '').trim();
   return typeof val === 'string' ? val.trim() : '';
+}
+
+function getRequestHost(req: ApiRequest): string {
+  const raw = getHeader(req, 'x-forwarded-host') || getHeader(req, 'host');
+  return raw.split(',')[0]?.trim().toLowerCase() || '';
 }
 
 function getClientIp(req: ApiRequest): string {
@@ -73,7 +79,7 @@ function isRateLimited(ip: string): boolean {
 }
 
 function isSameOriginRequest(req: ApiRequest): boolean {
-  const host = (getHeader(req, 'x-forwarded-host') || getHeader(req, 'host')).toLowerCase();
+  const host = getRequestHost(req);
   if (!host) return true;
 
   const origin = getHeader(req, 'origin');
@@ -113,7 +119,7 @@ function cleanText(value: unknown, maxLen: number): string {
 }
 
 function buildSafePublicAdminUrl(req: ApiRequest): string | null {
-  const rawHost = (getHeader(req, 'x-forwarded-host') || getHeader(req, 'host')).toLowerCase();
+  const rawHost = getRequestHost(req);
   if (!rawHost || !/^[a-z0-9.-]+(:\d+)?$/.test(rawHost)) return null;
   const hostname = rawHost.split(':')[0];
   if (
@@ -129,6 +135,57 @@ function buildSafePublicAdminUrl(req: ApiRequest): string | null {
   const proto = getHeader(req, 'x-forwarded-proto') === 'http' ? 'http' : 'https';
   if (proto !== 'https') return null;
   return `https://${rawHost}/#admin`;
+}
+
+async function sendTelegramMessage(
+  botToken: string,
+  payload: Record<string, unknown>,
+): Promise<{ ok: true } | { ok: false; status: number; hint: string }> {
+  const endpoint = `https://api.telegram.org/bot${botToken}/sendMessage`;
+
+  const attempt = async (bodyObj: Record<string, unknown>) => {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(bodyObj),
+    });
+    let description = '';
+    try {
+      const data = (await response.json()) as { description?: string };
+      description = (data?.description || '').toLowerCase();
+    } catch {
+      // Ignore non-JSON error body
+    }
+    return { ok: response.ok, status: response.status, description };
+  };
+
+  let result = await attempt(payload);
+
+  // If Telegram rejected reply_markup (e.g. URL validation), retry once without buttons
+  if (!result.ok && payload.reply_markup && result.status === 400) {
+    const fallbackPayload = { ...payload };
+    delete fallbackPayload.reply_markup;
+    result = await attempt(fallbackPayload);
+  }
+
+  if (result.ok) {
+    return { ok: true };
+  }
+
+  let hint = 'telegram_error';
+  if (result.status === 401 || result.status === 404 || result.description.includes('unauthorized')) {
+    hint = 'invalid_token';
+  } else if (result.status === 403 || result.description.includes('blocked')) {
+    hint = 'bot_blocked';
+  } else if (
+    result.description.includes('chat not found') ||
+    result.description.includes('user not found') ||
+    result.description.includes('chat_id')
+  ) {
+    hint = 'chat_not_found';
+  }
+
+  return { ok: false, status: result.status, hint };
 }
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
@@ -155,7 +212,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
   // If Telegram env vars are not configured yet, succeed gracefully so storefront orders are never disrupted
   if (!botToken || !chatId) {
-    res.status(200).json({ ok: false, skipped: true });
+    res.status(200).json({ ok: false, skipped: true, hint: 'missing_env' });
     return;
   }
 
@@ -171,6 +228,39 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     }
   } catch {
     res.status(400).json({ ok: false, error: 'Invalid JSON' });
+    return;
+  }
+
+  const adminUrl = buildSafePublicAdminUrl(req);
+
+  // Admin diagnostic test ping
+  if (body.mode === 'test') {
+    const testPayload: Record<string, unknown> = {
+      chat_id: chatId,
+      text: '✅ <b>Проверка связи прошла успешно!</b>\nУведомления о новых заказах с сайта «Лист із Нового року» работают.',
+      parse_mode: 'HTML',
+      disable_web_page_preview: true,
+    };
+    if (adminUrl) {
+      testPayload.reply_markup = {
+        inline_keyboard: [[{ text: '📋 Открыть CRM', url: adminUrl }]],
+      };
+    }
+    try {
+      const outcome = await sendTelegramMessage(botToken, testPayload);
+      if (!outcome.ok) {
+        res.status(502).json({
+          ok: false,
+          error: 'Telegram delivery failed',
+          hint: outcome.hint,
+          telegramStatus: outcome.status,
+        });
+        return;
+      }
+      res.status(200).json({ ok: true });
+    } catch {
+      res.status(502).json({ ok: false, error: 'Telegram network error', hint: 'network_error' });
+    }
     return;
   }
 
@@ -260,7 +350,6 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     lines.push(`📝 <b>Пожелания:</b> ${escapeHtml(wishes)}`);
   }
 
-  const adminUrl = buildSafePublicAdminUrl(req);
   const telegramPayload: Record<string, unknown> = {
     chat_id: chatId,
     text: lines.join('\n'),
@@ -282,19 +371,19 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   }
 
   try {
-    const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(telegramPayload),
-    });
-
-    if (!tgRes.ok) {
-      res.status(502).json({ ok: false, error: 'Telegram delivery failed' });
+    const outcome = await sendTelegramMessage(botToken, telegramPayload);
+    if (!outcome.ok) {
+      res.status(502).json({
+        ok: false,
+        error: 'Telegram delivery failed',
+        hint: outcome.hint,
+        telegramStatus: outcome.status,
+      });
       return;
     }
 
     res.status(200).json({ ok: true });
   } catch {
-    res.status(502).json({ ok: false, error: 'Telegram network error' });
+    res.status(502).json({ ok: false, error: 'Telegram network error', hint: 'network_error' });
   }
 }

@@ -153,6 +153,11 @@ export function AdminPanel({
   const [musicUploading, setMusicUploading] = useState(false);
   const [musicUploadProgress, setMusicUploadProgress] = useState(0);
   const [musicPreviewBlob, setMusicPreviewBlob] = useState('');
+  const [testingTelegram, setTestingTelegram] = useState(false);
+  const [telegramTestResult, setTelegramTestResult] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
   const musicFileRef = useRef<HTMLInputElement | null>(null);
 
   // CRM Filters & selected order
@@ -1985,6 +1990,113 @@ export function AdminPanel({
                     }
                     className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#091229] border border-slate-700 focus:border-[#f4c86a] focus:outline-none"
                   />
+                </div>
+                <div className="sm:col-span-2 pt-2 border-t border-slate-800/80 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs text-[#9eb2d4]">
+                      {isRu
+                        ? 'Мгновенные уведомления о новых заказах в Telegram-бот (работают на основном сайте Vercel):'
+                        : 'Миттєві сповіщення про нові замовлення в Telegram-бот (працюють на основному сайті Vercel):'}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={testingTelegram}
+                      onClick={async () => {
+                        setTestingTelegram(true);
+                        setTelegramTestResult(null);
+                        try {
+                          const resp = await fetch('/api/notify-telegram', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ mode: 'test' }),
+                          });
+                          const contentType = resp.headers.get('content-type') || '';
+                          if (!contentType.includes('application/json')) {
+                            setTelegramTestResult({
+                              ok: false,
+                              message: isRu
+                                ? 'Сейчас открыт предпросмотр, а не основной сайт — Telegram-бот отправляет сообщения только с живого сайта на Vercel.'
+                                : 'Зараз відкрито попередній перегляд, а не основний сайт — Telegram-бот надсилає повідомлення лише з живого сайту на Vercel.',
+                            });
+                            return;
+                          }
+                          const data = (await resp.json()) as {
+                            ok?: boolean;
+                            skipped?: boolean;
+                            hint?: string;
+                          };
+                          if (data.ok) {
+                            setTelegramTestResult({
+                              ok: true,
+                              message: isRu
+                                ? 'Тестовое сообщение отправлено в ваш Telegram!'
+                                : 'Тестове повідомлення надіслано у ваш Telegram!',
+                            });
+                          } else if (data.skipped || data.hint === 'missing_env') {
+                            setTelegramTestResult({
+                              ok: false,
+                              message: isRu
+                                ? 'В настройках Vercel не заданы TELEGRAM_BOT_TOKEN или TELEGRAM_CHAT_ID.'
+                                : 'У налаштуваннях Vercel не задано TELEGRAM_BOT_TOKEN або TELEGRAM_CHAT_ID.',
+                            });
+                          } else if (data.hint === 'invalid_token') {
+                            setTelegramTestResult({
+                              ok: false,
+                              message: isRu
+                                ? 'Токен бота отклонён Telegram (возможно, его перевыпустили в BotFather). Обновите TELEGRAM_BOT_TOKEN в Vercel и сделайте Redeploy.'
+                                : 'Токен бота відхилено Telegram (можливо, його перевипустили в BotFather). Оновіть TELEGRAM_BOT_TOKEN у Vercel і зробіть Redeploy.',
+                            });
+                          } else if (data.hint === 'bot_blocked' || data.hint === 'chat_not_found') {
+                            setTelegramTestResult({
+                              ok: false,
+                              message: isRu
+                                ? 'Бот не может написать в чат: откройте своего бота в Telegram, нажмите /start и проверьте TELEGRAM_CHAT_ID в Vercel.'
+                                : 'Бот не може написати в чат: відкрийте свого бота в Telegram, натисніть /start і перевірте TELEGRAM_CHAT_ID у Vercel.',
+                            });
+                          } else {
+                            setTelegramTestResult({
+                              ok: false,
+                              message: isRu
+                                ? 'Telegram не принял запрос. Проверьте TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID в Vercel.'
+                                : 'Telegram не прийняв запит. Перевірте TELEGRAM_BOT_TOKEN та TELEGRAM_CHAT_ID у Vercel.',
+                            });
+                          }
+                        } catch {
+                          setTelegramTestResult({
+                            ok: false,
+                            message: isRu
+                              ? 'Не удалось связаться с сервером уведомлений. Откройте живой сайт на Vercel и попробуйте снова.'
+                              : 'Не вдалося зв’язатися із сервером сповіщень. Відкрийте живий сайт на Vercel і спробуйте ще раз.',
+                          });
+                        } finally {
+                          setTestingTelegram(false);
+                        }
+                      }}
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>
+                        {testingTelegram
+                          ? isRu
+                            ? 'Отправка проверки…'
+                            : 'Надсилання перевірки…'
+                          : isRu
+                          ? 'Проверить Telegram-бота'
+                          : 'Перевірити Telegram-бота'}
+                      </span>
+                    </button>
+                  </div>
+                  {telegramTestResult && (
+                    <div
+                      className={`rounded-xl px-3.5 py-2.5 text-xs font-semibold border ${
+                        telegramTestResult.ok
+                          ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
+                          : 'bg-amber-500/15 border-amber-400/35 text-amber-100'
+                      }`}
+                    >
+                      {telegramTestResult.message}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

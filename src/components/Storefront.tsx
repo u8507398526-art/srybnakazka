@@ -1018,6 +1018,7 @@ export function Storefront({
         await fetch('/api/notify-telegram', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          keepalive: true,
           body: JSON.stringify({
             orderNumber,
             childName: childName.trim(),
