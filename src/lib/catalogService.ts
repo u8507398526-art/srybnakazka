@@ -437,6 +437,36 @@ const ALLOWED_VIDEO_MIMES = ['video/mp4', 'video/webm', 'video/quicktime'] as co
 type AllowedVideoMime = (typeof ALLOWED_VIDEO_MIMES)[number];
 
 const videoBlobCache = new Map<string, string>();
+const MEDIA_CACHE_NAME = 'sribna-kazka-media-v1';
+
+async function readPersistentMediaBlob(cacheKey: string): Promise<Blob | null> {
+  if (typeof window === 'undefined' || !('caches' in window)) return null;
+  try {
+    const cache = await window.caches.open(MEDIA_CACHE_NAME);
+    const reqUrl = `${window.location.origin}/__media_cache__/${encodeURIComponent(cacheKey)}`;
+    const matched = await cache.match(reqUrl);
+    if (!matched) return null;
+    return await matched.blob();
+  } catch {
+    return null;
+  }
+}
+
+async function writePersistentMediaBlob(cacheKey: string, blob: Blob): Promise<void> {
+  if (typeof window === 'undefined' || !('caches' in window)) return;
+  try {
+    const cache = await window.caches.open(MEDIA_CACHE_NAME);
+    const reqUrl = `${window.location.origin}/__media_cache__/${encodeURIComponent(cacheKey)}`;
+    await cache.put(
+      reqUrl,
+      new Response(blob, {
+        headers: { 'Content-Type': blob.type || 'application/octet-stream' },
+      }),
+    );
+  } catch {
+    // Ignore Cache Storage quota errors
+  }
+}
 
 export interface ParsedUploadedVideoRef {
   chunks: number;
@@ -578,6 +608,13 @@ export async function fetchScenarioVideoBlobUrl(
     throw new Error('Invalid uploaded video reference');
   }
 
+  const persistedBlob = await readPersistentMediaBlob(`video:${cacheKey}`);
+  if (persistedBlob) {
+    const blobUrl = URL.createObjectURL(persistedBlob);
+    videoBlobCache.set(cacheKey, blobUrl);
+    return blobUrl;
+  }
+
   try {
     const snap = await getDocs(query(collection(db, 'scenarios', scenarioId, 'videoChunks'), limit(35)));
     const chunks = snap.docs
@@ -590,6 +627,7 @@ export async function fetchScenarioVideoBlobUrl(
 
     const combinedBase64 = chunks.map((c) => c.data).join('');
     const blob = base64ToBlob(combinedBase64, chunks[0].mimeType || parsed.mimeType);
+    await writePersistentMediaBlob(`video:${cacheKey}`, blob);
     const blobUrl = URL.createObjectURL(blob);
     videoBlobCache.set(cacheKey, blobUrl);
     return blobUrl;
@@ -739,6 +777,13 @@ export async function fetchSiteMusicBlobUrl(musicUrl: string): Promise<string> {
     throw new Error('Invalid uploaded audio reference');
   }
 
+  const persistedBlob = await readPersistentMediaBlob(`audio:${musicUrl}`);
+  if (persistedBlob) {
+    const blobUrl = URL.createObjectURL(persistedBlob);
+    audioBlobCache.set(musicUrl, blobUrl);
+    return blobUrl;
+  }
+
   try {
     const snap = await getDocs(
       query(collection(db, 'settings', 'site', 'musicChunks'), limit(35)),
@@ -753,6 +798,7 @@ export async function fetchSiteMusicBlobUrl(musicUrl: string): Promise<string> {
 
     const combinedBase64 = chunks.map((c) => c.data).join('');
     const blob = base64ToBlob(combinedBase64, chunks[0].mimeType || parsed.mimeType);
+    await writePersistentMediaBlob(`audio:${musicUrl}`, blob);
     const blobUrl = URL.createObjectURL(blob);
     audioBlobCache.set(musicUrl, blobUrl);
     return blobUrl;

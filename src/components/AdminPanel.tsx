@@ -152,6 +152,8 @@ export function AdminPanel({
 
   // Data state
   const [loading, setLoading] = useState(false);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
+  const [loadError, setLoadError] = useState<{ isQuota: boolean; message: string } | null>(null);
   const [seeding, setSeeding] = useState(false);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [heroes, setHeroes] = useState<HeroItem[]>([]);
@@ -212,15 +214,37 @@ export function AdminPanel({
   const loadAllAdminData = useCallback(async () => {
     if (!isAdmin) return;
     setLoading(true);
+    setLoadError(null);
     try {
       const [catalog, ordersList] = await Promise.all([fetchAdminCatalog(), fetchOrders()]);
       setSettingsForm(catalog.settings);
       setScenarios(catalog.scenarios);
       setHeroes(catalog.heroes);
       setOrders(ordersList);
+      setHasLoadedOnce(true);
     } catch (err) {
       console.error(err);
-      showToast(isRu ? 'Ошибка загрузки данных Firebase' : 'Помилка завантаження даних Firebase');
+      const raw = err instanceof Error ? err.message : String(err);
+      const isQuota = /resource[-_]?exhausted|quota|429/i.test(raw);
+      setLoadError({
+        isQuota,
+        message: isQuota
+          ? isRu
+            ? 'Ваши данные в безопасности и никуда не пропали! Просто сегодня исчерпан бесплатный дневной лимит чтений Firebase. Он автоматически обновится около 10:00 утра по Киеву (полночь по тихоокеанскому времени). Не нажимайте инициализацию — просто обновите страницу позже.'
+            : 'Ваші дані в безпеці й нікуди не зникли! Просто сьогодні вичерпано безкоштовний денний ліміт читань Firebase. Він автоматично оновиться близько 10:00 ранку за Києвом. Не натискайте ініціалізацію — просто оновіть сторінку пізніше.'
+          : isRu
+          ? 'Не удалось загрузить данные из Firebase. Проверьте интернет и нажмите «Повторить».'
+          : 'Не вдалося завантажити дані з Firebase. Перевірте інтернет і натисніть «Повторити».',
+      });
+      showToast(
+        isQuota
+          ? isRu
+            ? 'Дневной лимит чтений Firebase временно исчерпан'
+            : 'Денний ліміт читань Firebase тимчасово вичерпано'
+          : isRu
+          ? 'Ошибка загрузки данных Firebase'
+          : 'Помилка завантаження даних Firebase',
+      );
     } finally {
       setLoading(false);
     }
@@ -1289,8 +1313,39 @@ export function AdminPanel({
           </div>
         )}
 
-        {/* One-Click Seed Banner if Firestore catalog is still empty */}
-        {!loading && scenarios.length === 0 && heroes.length === 0 && (
+        {/* Reassuring error banner when Firestore quota or network error prevents loading */}
+        {!loading && loadError && (
+          <div className="mb-6 rounded-2xl bg-amber-500/12 border border-amber-400/45 p-5 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5 max-w-2xl">
+              <Database className="w-6 h-6 text-[#ffd56b] shrink-0 mt-0.5" />
+              <div>
+                <h2 className="font-display font-bold text-base text-[#ffd56b]">
+                  {loadError.isQuota
+                    ? isRu
+                      ? 'Временный дневной лимит Firebase (данные целы!)'
+                      : 'Тимчасовий денний ліміт Firebase (дані цілі!)'
+                    : isRu
+                    ? 'Ошибка загрузки данных'
+                    : 'Помилка завантаження даних'}
+                </h2>
+                <p className="text-xs sm:text-sm text-amber-100/90 mt-1 leading-relaxed">
+                  {loadError.message}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={loadAllAdminData}
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#f4c86a] hover:bg-[#e5b550] text-[#0b1530] font-extrabold text-sm inline-flex items-center gap-2 whitespace-nowrap"
+            >
+              <RefreshCw className="w-4 h-4" />
+              {isRu ? 'Повторить загрузку' : 'Повторити завантаження'}
+            </button>
+          </div>
+        )}
+
+        {/* One-Click Seed Banner ONLY if Firestore load truly succeeded and catalog is empty */}
+        {!loading && !loadError && hasLoadedOnce && scenarios.length === 0 && heroes.length === 0 && (
           <div className="mb-6 rounded-2xl bg-[#14254d] border border-[#f4c86a]/40 p-5 flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-start gap-3.5">
               <Database className="w-6 h-6 text-[#f4c86a] shrink-0 mt-0.5" />

@@ -11,11 +11,13 @@ import { auth } from './lib/firebase';
 import type { HeroItem, Lang, ScenarioItem, SiteSettings } from './types';
 
 const CATALOG_CACHE_KEY = 'sribna_kazka_live_catalog_v1';
+const CATALOG_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes to conserve Firestore daily reads
 
 interface CachedCatalog {
   settings: SiteSettings;
   scenarios: ScenarioItem[];
   heroes: HeroItem[];
+  cachedAt?: number;
 }
 
 function readCachedCatalog(): CachedCatalog | null {
@@ -30,6 +32,7 @@ function readCachedCatalog(): CachedCatalog | null {
       settings: { ...DEFAULT_SETTINGS, ...parsed.settings },
       scenarios: parsed.scenarios,
       heroes: parsed.heroes,
+      cachedAt: typeof parsed.cachedAt === 'number' ? parsed.cachedAt : 0,
     };
   } catch {
     return null;
@@ -38,7 +41,10 @@ function readCachedCatalog(): CachedCatalog | null {
 
 function writeCachedCatalog(data: CachedCatalog): void {
   try {
-    window.localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify(data));
+    window.localStorage.setItem(
+      CATALOG_CACHE_KEY,
+      JSON.stringify({ ...data, cachedAt: Date.now() }),
+    );
   } catch {
     // Ignore storage quota limits (e.g., if many high-res data URLs are uploaded)
   }
@@ -78,7 +84,17 @@ export default function App() {
   const [heroes, setHeroes] = useState<HeroItem[]>(() => initialCache?.heroes ?? []);
   const [catalogReady, setCatalogReady] = useState<boolean>(() => Boolean(initialCache));
 
-  const refreshPublicCatalog = useCallback(async () => {
+  const refreshPublicCatalog = useCallback(async (force = false) => {
+    if (
+      !force &&
+      initialCache &&
+      initialCache.scenarios.length > 0 &&
+      initialCache.cachedAt &&
+      Date.now() - initialCache.cachedAt < CATALOG_CACHE_TTL_MS
+    ) {
+      setCatalogReady(true);
+      return;
+    }
     try {
       const data = await fetchPublicCatalog();
       setSettings(data.settings);
@@ -96,7 +112,7 @@ export default function App() {
     } finally {
       setCatalogReady(true);
     }
-  }, []);
+  }, [initialCache]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
@@ -107,7 +123,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    refreshPublicCatalog();
+    refreshPublicCatalog(false);
   }, [refreshPublicCatalog]);
 
   useEffect(() => {
@@ -153,7 +169,7 @@ export default function App() {
           initialTab={adminInitialTab}
           initialScenarioId={adminInitialScenarioId}
           onBackToStore={openStore}
-          onCatalogChanged={refreshPublicCatalog}
+          onCatalogChanged={() => refreshPublicCatalog(true)}
         />
       ) : !catalogReady ? (
         <div className="relative z-[5] min-h-screen text-[#f8fafc] flex flex-col items-center justify-center p-6 text-center">
