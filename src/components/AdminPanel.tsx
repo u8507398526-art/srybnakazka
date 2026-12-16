@@ -1,5 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  getRedirectResult,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import {
   ArrowLeft,
   Check,
@@ -140,6 +146,8 @@ export function AdminPanel({
   const isRu = lang === 'ru';
   const [tab, setTab] = useState<AdminTab>(initialTab);
   const [authError, setAuthError] = useState('');
+  const [authErrorCode, setAuthErrorCode] = useState('');
+  const [signingIn, setSigningIn] = useState(false);
   const [toast, setToast] = useState('');
 
   // Data state
@@ -875,9 +883,93 @@ export function AdminPanel({
     return { totalCount, newCount, activeCount, revenue };
   }, [orders]);
 
-  // Login Handler
+  const isInAppBrowser = useMemo(() => {
+    if (typeof navigator === 'undefined') return false;
+    return /(Telegram|FBAN|FBAV|Instagram|Viber|WhatsApp|Line|WebView|wv\))/i.test(
+      navigator.userAgent || '',
+    );
+  }, []);
+
+  const formatAuthError = useCallback(
+    (err: unknown): { code: string; message: string } => {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+
+      if (code === 'auth/unauthorized-domain') {
+        return {
+          code,
+          message: isRu
+            ? `Домен «${host}» не авторизован в Firebase (проект weighty-carver-nc9s2). Проверьте точность написания домена (без https:// и слэша) в Firebase Console → Authentication → Settings → Authorized domains.`
+            : `Домен «${host}» не авторизовано у Firebase (проєкт weighty-carver-nc9s2). Перевірте точність написання домену (без https:// і слеша) у Firebase Console → Authentication → Settings → Authorized domains.`,
+        };
+      }
+      if (code === 'auth/popup-closed-by-user') {
+        return {
+          code,
+          message: isRu
+            ? 'Окно входа закрылось до завершения. Попробуйте ещё раз или нажмите «Войти без всплывающего окна» ниже.'
+            : 'Вікно входу закрилося до завершення. Спробуйте ще раз або натисніть «Увійти без спливаючого вікна» нижче.',
+        };
+      }
+      if (code === 'auth/popup-blocked') {
+        return {
+          code,
+          message: isRu
+            ? 'Браузер заблокировал всплывающее окно. Нажмите «Войти без всплывающего окна» ниже.'
+            : 'Браузер заблокував спливаюче вікно. Натисніть «Увійти без спливаючого вікна» нижче.',
+        };
+      }
+      if (code === 'auth/operation-not-allowed') {
+        return {
+          code,
+          message: isRu
+            ? 'Вход через Google выключен в Firebase Console → Authentication → Sign-in method.'
+            : 'Вхід через Google вимкнено у Firebase Console → Authentication → Sign-in method.',
+        };
+      }
+      if (code === 'auth/network-request-failed') {
+        return {
+          code,
+          message: isRu
+            ? 'Ошибка сети при обращении к Google. Проверьте интернет или отключите VPN/блокировщик.'
+            : 'Помилка мережі при зверненні до Google. Перевірте інтернет або вимкніть VPN/блокувальник.',
+        };
+      }
+      return {
+        code,
+        message:
+          err instanceof Error
+            ? err.message
+            : isRu
+            ? 'Не удалось войти через Google'
+            : 'Не вдалося увійти через Google',
+      };
+    },
+    [isRu],
+  );
+
+  // Catch result/error when returning from signInWithRedirect
+  useEffect(() => {
+    let active = true;
+    getRedirectResult(auth).catch((err) => {
+      if (!active) return;
+      const parsed = formatAuthError(err);
+      setAuthErrorCode(parsed.code);
+      setAuthError(parsed.message);
+    });
+    return () => {
+      active = false;
+    };
+  }, [formatAuthError]);
+
+  // Login Handlers (popup primary + redirect fallback for mobile/Safari)
   const handleGoogleLogin = async () => {
     setAuthError('');
+    setAuthErrorCode('');
+    setSigningIn(true);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
@@ -885,38 +977,39 @@ export function AdminPanel({
         typeof err === 'object' && err !== null && 'code' in err
           ? String((err as { code?: unknown }).code || '')
           : '';
-      if (code === 'auth/unauthorized-domain') {
-        const host = window.location.hostname;
-        setAuthError(
-          isRu
-            ? `Домен «${host}» ещё не добавлен в Firebase. Откройте Firebase Console → Authentication → Settings → Authorized domains и добавьте «${host}».`
-            : `Домен «${host}» ще не додано у Firebase. Відкрийте Firebase Console → Authentication → Settings → Authorized domains і додайте «${host}».`,
-        );
-        return;
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          const parsedRedirect = formatAuthError(redirectErr);
+          setAuthErrorCode(parsedRedirect.code);
+          setAuthError(parsedRedirect.message);
+          return;
+        }
       }
-      if (code === 'auth/popup-closed-by-user') {
-        setAuthError(
-          isRu
-            ? 'Окно входа было закрыто. Попробуйте нажать кнопку ещё раз.'
-            : 'Вікно входу було закрито. Спробуйте натиснути кнопку ще раз.',
-        );
-        return;
-      }
-      if (code === 'auth/popup-blocked') {
-        setAuthError(
-          isRu
-            ? 'Браузер заблокировал всплывающее окно входа. Разрешите всплывающие окна для этого сайта и повторите попытку.'
-            : 'Браузер заблокував спливаюче вікно входу. Дозвольте спливаючі вікна для цього сайту і повторіть спробу.',
-        );
-        return;
-      }
-      setAuthError(
-        err instanceof Error
-          ? err.message
-          : isRu
-          ? 'Не удалось войти через Google'
-          : 'Не вдалося увійти через Google',
-      );
+      const parsed = formatAuthError(err);
+      setAuthErrorCode(parsed.code);
+      setAuthError(parsed.message);
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleGoogleRedirectLogin = async () => {
+    setAuthError('');
+    setAuthErrorCode('');
+    setSigningIn(true);
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (err) {
+      const parsed = formatAuthError(err);
+      setAuthErrorCode(parsed.code);
+      setAuthError(parsed.message);
+      setSigningIn(false);
     }
   };
 
@@ -932,6 +1025,10 @@ export function AdminPanel({
   }
 
   if (!user || !isAdmin) {
+    const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+    const currentAdminUrl =
+      typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}#admin` : '';
+
     return (
       <div className="min-h-screen bg-[#0b1326] text-[#f8fafc] flex items-center justify-center p-5">
         <div className="w-full max-w-md rounded-2xl bg-[#111d3a] border border-slate-700/70 p-7">
@@ -947,11 +1044,39 @@ export function AdminPanel({
           <h1 className="font-display font-bold text-2xl mb-2">
             {isRu ? 'Админ-панель и CRM' : 'Адмін-панель та CRM'}
           </h1>
-          <p className="text-sm text-[#9eb2d4] mb-6 leading-relaxed">
+          <p className="text-sm text-[#9eb2d4] mb-5 leading-relaxed">
             {isRu
               ? 'Войдите через Google-аккаунт владельца, чтобы управлять заказами, загружать картинки героев, добавлять сценарии и менять цены.'
               : 'Увійдіть через Google-акаунт власника, щоб керувати замовленнями, завантажувати картинки героїв, додавати сценарії та змінювати ціни.'}
           </p>
+
+          {isInAppBrowser && (
+            <div className="mb-4 p-3.5 rounded-xl bg-amber-500/15 border border-amber-400/45 text-xs text-amber-100 leading-relaxed space-y-2">
+              <p className="font-bold text-[#ffd56b]">
+                {isRu
+                  ? 'Вы открыли CRM внутри Telegram / мессенджера'
+                  : 'Ви відкрили CRM всередині Telegram / месенджера'}
+              </p>
+              <p>
+                {isRu
+                  ? 'Google запрещает вход во встроенных браузерах. Нажмите «⋯» (или иконку компаса) и выберите «Открыть в Safari / Chrome», либо скопируйте ссылку:'
+                  : 'Google забороняє вхід у вбудованих браузерах. Натисніть «⋯» (або іконку компаса) та оберіть «Відкрити в Safari / Chrome», або скопіюйте посилання:'}
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  copyAdminText(
+                    currentAdminUrl,
+                    isRu ? 'Ссылка на CRM скопирована' : 'Посилання на CRM скопійовано',
+                  )
+                }
+                className="px-3 py-1.5 rounded-lg bg-[#f4c86a] text-[#0b1530] font-extrabold text-xs inline-flex items-center gap-1.5"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                {isRu ? 'Скопировать ссылку на CRM' : 'Скопіювати посилання на CRM'}
+              </button>
+            </div>
+          )}
 
           {user && !isAdmin && (
             <div className="mb-5 p-3.5 rounded-xl bg-rose-500/15 border border-rose-400/35 text-xs text-rose-200 leading-relaxed">
@@ -960,7 +1085,9 @@ export function AdminPanel({
               </p>
               <p>
                 {isRu ? 'Вы вошли как:' : 'Ви увійшли як:'} <strong>{user.email}</strong>.{' '}
-                {isRu ? 'Ожидается аккаунт владельца.' : 'Очікується акаунт власника.'}
+                {isRu
+                  ? `Для входа нужен аккаунт ${ADMIN_BOOTSTRAP_EMAIL}.`
+                  : `Для входу потрібен акаунт ${ADMIN_BOOTSTRAP_EMAIL}.`}
               </p>
               <button
                 type="button"
@@ -972,19 +1099,65 @@ export function AdminPanel({
             </div>
           )}
 
-          {authError && (
-            <div className="mb-4 p-3 rounded-xl bg-rose-500/15 border border-rose-400/35 text-xs text-rose-200">
-              {authError}
+          {toast && (
+            <div className="mb-4 p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-xs text-emerald-200 font-semibold">
+              {toast}
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={handleGoogleLogin}
-            className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#f4c86a] hover:bg-[#e8b954] text-[#0b1530] font-extrabold text-sm transition-colors"
-          >
-            {isRu ? 'Войти через Google' : 'Увійти через Google'}
-          </button>
+          {authError && (
+            <div className="mb-4 p-3.5 rounded-xl bg-rose-500/15 border border-rose-400/35 text-xs text-rose-100 space-y-2 leading-relaxed">
+              <p>{authError}</p>
+              {authErrorCode === 'auth/unauthorized-domain' && currentHost && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyAdminText(
+                      currentHost,
+                      isRu ? `Домен ${currentHost} скопирован` : `Домен ${currentHost} скопійовано`,
+                    )
+                  }
+                  className="px-3 py-1.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 text-white font-bold inline-flex items-center gap-1.5"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  {isRu ? `Скопировать домен: ${currentHost}` : `Скопіювати домен: ${currentHost}`}
+                </button>
+              )}
+              {authErrorCode && (
+                <p className="text-[11px] font-mono text-rose-300/80">
+                  {authErrorCode} · {currentHost}
+                </p>
+              )}
+            </div>
+          )}
+
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              disabled={signingIn}
+              onClick={handleGoogleLogin}
+              className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#f4c86a] hover:bg-[#e8b954] text-[#0b1530] font-extrabold text-sm transition-colors disabled:opacity-60"
+            >
+              {signingIn
+                ? isRu
+                  ? 'Открываем вход Google…'
+                  : 'Відкриваємо вхід Google…'
+                : isRu
+                ? 'Войти через Google'
+                : 'Увійти через Google'}
+            </button>
+
+            <button
+              type="button"
+              disabled={signingIn}
+              onClick={handleGoogleRedirectLogin}
+              className="w-full min-h-[40px] px-4 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-600/60 text-slate-200 font-bold text-xs transition-colors disabled:opacity-60"
+            >
+              {isRu
+                ? 'Не открывается окно? Войти напрямую (для телефона)'
+                : 'Не відкривається вікно? Увійти напряму (для телефону)'}
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -2111,8 +2284,8 @@ export function AdminPanel({
               </div>
               <p className="text-xs text-[#9eb2d4] leading-relaxed">
                 {isRu
-                  ? 'Загрузите свою авторскую песню (MP3, M4A, OGG или WAV до 10 МБ) — именно она будет играть у посетителей при нажатии кнопки «Сказочная мелодия». Если поле пустое, играет встроенная музыкальная шкатулка.'
-                  : 'Завантажте свою авторську пісню (MP3, M4A, OGG або WAV до 10 МБ) — саме вона гратиме у відвідувачів при натисканні кнопки «Казкова мелодія». Якщо поле порожнє, грає вбудована музична скринька.'}
+                  ? 'Загрузите свою авторскую песню (MP3, M4A, OGG или WAV до 10 МБ) — именно она будет тихо и плавно играть на сайте. Старая встроенная мелодия отключена.'
+                  : 'Завантажте свою авторську пісню (MP3, M4A, OGG або WAV до 10 МБ) — саме вона тихо й плавно гратиме на сайті. Стару вбудовану мелодію вимкнено.'}
               </p>
 
               <div className="flex flex-wrap items-center gap-3">
@@ -2150,9 +2323,7 @@ export function AdminPanel({
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>
-                      {isRu
-                        ? 'Удалить и вернуть встроенную мелодию'
-                        : 'Видалити і повернути вбудовану мелодію'}
+                      {isRu ? 'Удалить фоновую песню' : 'Видалити фонову пісню'}
                     </span>
                   </button>
                 )}

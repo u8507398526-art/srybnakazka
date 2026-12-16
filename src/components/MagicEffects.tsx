@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Loader2, Music, Volume2, VolumeX } from 'lucide-react';
+import { Loader2, Music, Volume2 } from 'lucide-react';
 import { fetchSiteMusicBlobUrl, isUploadedAudioUrl } from '../lib/catalogService';
 import type { Lang } from '../types';
 
@@ -34,25 +34,8 @@ interface ShootingStar {
   maxLife: number;
 }
 
-// Gentle holiday music-box melody fallback (Jingle Bells in soft octave 5-6)
-const MUSIC_BOX_NOTES: [number, number][] = [
-  [659.25, 1], [659.25, 1], [659.25, 2],
-  [659.25, 1], [659.25, 1], [659.25, 2],
-  [659.25, 1], [783.99, 1], [523.25, 1.5], [587.33, 0.5], [659.25, 3], [0, 1],
-  [698.46, 1], [698.46, 1], [698.46, 1.5], [698.46, 0.5],
-  [698.46, 1], [659.25, 1], [659.25, 1], [659.25, 0.5], [659.25, 0.5],
-  [659.25, 1], [587.33, 1], [587.33, 1], [659.25, 1], [587.33, 2], [783.99, 2],
-  [659.25, 1], [659.25, 1], [659.25, 2],
-  [659.25, 1], [659.25, 1], [659.25, 2],
-  [659.25, 1], [783.99, 1], [523.25, 1.5], [587.33, 0.5], [659.25, 3], [0, 1],
-  [698.46, 1], [698.46, 1], [698.46, 1.5], [698.46, 0.5],
-  [698.46, 1], [659.25, 1], [659.25, 1], [659.25, 0.5], [659.25, 0.5],
-  [783.99, 1], [783.99, 1], [698.46, 1], [587.33, 1], [523.25, 3.5], [0, 1.5],
-];
-
 // Soft, barely-audible cozy target volume so visitors are never startled
 const SOFT_SONG_TARGET_VOLUME = 0.16;
-const SOFT_SYNTH_TARGET_GAIN = 0.1;
 
 function drawFourPointStar(
   ctx: CanvasRenderingContext2D,
@@ -97,21 +80,15 @@ export function MagicEffects({ lang, reducedMotion, musicUrl }: MagicEffectsProp
   // Track whether user explicitly muted audio so auto-start never overrides their choice
   const userMutedRef = useRef(false);
   const isPlayingRef = useRef(false);
-  const isStartingRef = useRef(false);
-
-  // Built-in Web Audio fallback refs
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const masterGainRef = useRef<GainNode | null>(null);
-  const melodyTimerRef = useRef<number | null>(null);
-  const noteIdxRef = useRef(0);
-
-  // Custom uploaded/linked song player refs
   const htmlAudioRef = useRef<HTMLAudioElement | null>(null);
-  const activeCustomSrcRef = useRef<string>('');
+  const loadedMusicUrlRef = useRef<string>('');
   const fadeIntervalRef = useRef<number | null>(null);
+  const pendingAutoStartRef = useRef(true);
 
+  const normalizedMusicUrl = (musicUrl || '').trim();
   const hasCustomSong = Boolean(
-    musicUrl && (isUploadedAudioUrl(musicUrl) || isSafeExternalAudioUrl(musicUrl)),
+    normalizedMusicUrl &&
+      (isUploadedAudioUrl(normalizedMusicUrl) || isSafeExternalAudioUrl(normalizedMusicUrl)),
   );
 
   // 1. Golden stardust cursor/touch trail + occasional shooting Christmas star
@@ -273,276 +250,217 @@ export function MagicEffects({ lang, reducedMotion, musicUrl }: MagicEffectsProp
     };
   }, [reducedMotion]);
 
-  // 2. Soft fade-in helper for HTML5 audio (starts barely audible, fades gently to 16%)
-  const clearFadeTimer = () => {
+  // 2. Soft fade-in helper for the owner's custom song (starts barely audible, fades gently to 16%)
+  const clearFadeTimer = useCallback(() => {
     if (fadeIntervalRef.current !== null) {
       window.clearInterval(fadeIntervalRef.current);
       fadeIntervalRef.current = null;
     }
-  };
-
-  const fadeInHtmlAudio = (audio: HTMLAudioElement) => {
-    clearFadeTimer();
-    audio.volume = 0.01;
-    const stepMs = 80;
-    const totalSteps = 22; // ~1.75 seconds gentle fade-in
-    let step = 0;
-    fadeIntervalRef.current = window.setInterval(() => {
-      step += 1;
-      const nextVol = Math.min(SOFT_SONG_TARGET_VOLUME, (step / totalSteps) * SOFT_SONG_TARGET_VOLUME);
-      try {
-        audio.volume = nextVol;
-      } catch {
-        // iOS Safari ignores programmatic volume changes safely
-      }
-      if (step >= totalSteps) {
-        clearFadeTimer();
-      }
-    }, stepMs);
-  };
-
-  const stopSynthMusic = useCallback(() => {
-    if (melodyTimerRef.current !== null) {
-      window.clearTimeout(melodyTimerRef.current);
-      melodyTimerRef.current = null;
-    }
-    if (masterGainRef.current && audioCtxRef.current) {
-      try {
-        const now = audioCtxRef.current.currentTime;
-        masterGainRef.current.gain.cancelScheduledValues(now);
-        masterGainRef.current.gain.setTargetAtTime(0.0001, now, 0.08);
-      } catch {
-        // ignore teardown error
-      }
-    }
   }, []);
 
-  const stopAllMusic = useCallback(() => {
+  const fadeInHtmlAudio = useCallback(
+    (audio: HTMLAudioElement) => {
+      clearFadeTimer();
+      try {
+        audio.volume = 0.01;
+      } catch {
+        // iOS Safari ignores programmatic volume changes
+      }
+      const stepMs = 80;
+      const totalSteps = 22; // ~1.75s gentle fade-in
+      let step = 0;
+      fadeIntervalRef.current = window.setInterval(() => {
+        step += 1;
+        const nextVol = Math.min(
+          SOFT_SONG_TARGET_VOLUME,
+          (step / totalSteps) * SOFT_SONG_TARGET_VOLUME,
+        );
+        try {
+          audio.volume = nextVol;
+        } catch {
+          // ignore on iOS Safari
+        }
+        if (step >= totalSteps) {
+          clearFadeTimer();
+        }
+      }, stepMs);
+    },
+    [clearFadeTimer],
+  );
+
+  const stopMusic = useCallback(() => {
     clearFadeTimer();
-    stopSynthMusic();
     if (htmlAudioRef.current) {
       htmlAudioRef.current.pause();
     }
     isPlayingRef.current = false;
-    isStartingRef.current = false;
     setMusicPlaying(false);
-    setMusicLoading(false);
-  }, [stopSynthMusic]);
+  }, [clearFadeTimer]);
 
-  const playChimeNote = (ctx: AudioContext, destination: AudioNode, freq: number, durSec: number) => {
-    if (freq <= 0) return;
-    const now = ctx.currentTime;
-
-    const osc1 = ctx.createOscillator();
-    const osc2 = ctx.createOscillator();
-    const noteGain = ctx.createGain();
-
-    osc1.type = 'sine';
-    osc1.frequency.setValueAtTime(freq, now);
-
-    osc2.type = 'triangle';
-    osc2.frequency.setValueAtTime(freq * 2, now);
-
-    const harmonicGain = ctx.createGain();
-    harmonicGain.gain.setValueAtTime(0.14, now);
-
-    noteGain.gain.setValueAtTime(0.0001, now);
-    noteGain.gain.exponentialRampToValueAtTime(0.2, now + 0.02);
-    noteGain.gain.exponentialRampToValueAtTime(0.0001, now + Math.max(0.55, durSec * 1.45));
-
-    osc1.connect(noteGain);
-    osc2.connect(harmonicGain);
-    harmonicGain.connect(noteGain);
-    noteGain.connect(destination);
-
-    const stopAt = now + Math.max(0.6, durSec * 1.5);
-    osc1.start(now);
-    osc2.start(now);
-    osc1.stop(stopAt);
-    osc2.stop(stopAt);
-  };
-
-  const startSynthMusic = useCallback(async (silentAttempt = false): Promise<boolean> => {
-    try {
-      const AudioCtxCtor =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtxCtor) return false;
-
-      if (!audioCtxRef.current) {
-        const ctx = new AudioCtxCtor();
-        const master = ctx.createGain();
-        master.gain.value = 0.001;
-        master.connect(ctx.destination);
-        audioCtxRef.current = ctx;
-        masterGainRef.current = master;
-      }
-
-      const ctx = audioCtxRef.current;
-      const master = masterGainRef.current;
-      if (!ctx || !master) return false;
-
-      if (ctx.state === 'suspended') {
-        if (silentAttempt) return false;
-        await ctx.resume();
-      }
-      if (ctx.state !== 'running') return false;
-
-      if (userMutedRef.current) return false;
-
-      master.gain.cancelScheduledValues(ctx.currentTime);
-      master.gain.setValueAtTime(0.001, ctx.currentTime);
-      master.gain.exponentialRampToValueAtTime(SOFT_SYNTH_TARGET_GAIN, ctx.currentTime + 1.4);
-
-      isPlayingRef.current = true;
-      setMusicPlaying(true);
-
-      const beatMs = 390;
-      const scheduleNext = () => {
-        if (!isPlayingRef.current || userMutedRef.current) return;
-        const [freq, beats] = MUSIC_BOX_NOTES[noteIdxRef.current % MUSIC_BOX_NOTES.length];
-        noteIdxRef.current = (noteIdxRef.current + 1) % MUSIC_BOX_NOTES.length;
-        const durMs = beats * beatMs;
-        playChimeNote(ctx, master, freq, durMs / 1000);
-        melodyTimerRef.current = window.setTimeout(scheduleNext, durMs);
-      };
-
-      scheduleNext();
-      return true;
-    } catch {
-      return false;
+  // Synchronously attempts to play the ALREADY preloaded custom song (preserves mobile gesture token!)
+  const playPreloadedAudio = useCallback((): Promise<boolean> => {
+    const audio = htmlAudioRef.current;
+    if (!audio || !audio.src || userMutedRef.current) {
+      return Promise.resolve(false);
     }
-  }, []);
+    if (isPlayingRef.current && !audio.paused) {
+      return Promise.resolve(true);
+    }
 
-  const startPlayback = useCallback(
-    async (silentAttempt = false): Promise<boolean> => {
-      if (isPlayingRef.current || isStartingRef.current || userMutedRef.current) {
-        return isPlayingRef.current;
-      }
-      isStartingRef.current = true;
+    try {
+      audio.volume = 0.01;
+    } catch {
+      // ignore on iOS Safari
+    }
 
-      try {
-        if (!hasCustomSong || !musicUrl) {
-          return await startSynthMusic(silentAttempt);
-        }
-
-        if (!silentAttempt) setMusicLoading(true);
-        let playableSrc = musicUrl.trim();
-        if (isUploadedAudioUrl(playableSrc)) {
-          playableSrc = await fetchSiteMusicBlobUrl(playableSrc);
-        }
-
-        if (userMutedRef.current) return false;
-
-        if (!htmlAudioRef.current) {
-          const audio = new Audio();
-          audio.loop = true;
-          audio.preload = 'auto';
-          htmlAudioRef.current = audio;
-        }
-
-        const audio = htmlAudioRef.current;
-        if (activeCustomSrcRef.current !== musicUrl || !audio.src) {
-          audio.src = playableSrc;
-          activeCustomSrcRef.current = musicUrl;
-        }
-
-        audio.volume = 0.01;
-        await audio.play();
-
+    return audio
+      .play()
+      .then(() => {
         if (userMutedRef.current) {
           audio.pause();
           return false;
         }
-
         fadeInHtmlAudio(audio);
         isPlayingRef.current = true;
+        pendingAutoStartRef.current = false;
         setMusicPlaying(true);
         return true;
-      } catch {
-        // Browser blocked autoplay without user gesture, or audio failed to load
-        if (!silentAttempt) {
-          return await startSynthMusic(false);
-        }
-        return false;
-      } finally {
-        isStartingRef.current = false;
-        setMusicLoading(false);
-      }
-    },
-    [hasCustomSong, musicUrl, startSynthMusic],
-  );
+      })
+      .catch(() => false);
+  }, [fadeInHtmlAudio]);
 
-  // 3. Gently auto-start on load (and if browser blocks autoplay until first gesture, start softly on first tap/click!)
+  // 3. Preload the owner's song immediately & start softly (never falls back to old Jingle Bells synth!)
   useEffect(() => {
-    if (activeCustomSrcRef.current && activeCustomSrcRef.current !== (musicUrl || '')) {
-      stopAllMusic();
-      activeCustomSrcRef.current = '';
+    if (!hasCustomSong) {
+      stopMusic();
+      loadedMusicUrlRef.current = '';
       if (htmlAudioRef.current) {
         htmlAudioRef.current.src = '';
       }
+      return;
     }
 
-    if (userMutedRef.current) return;
-
     let cancelled = false;
-    const onFirstInteraction = (e: Event) => {
-      // If user clicked the mute/unmute button directly, let toggleMusic handle it
-      if (toggleBtnRef.current && e.target instanceof Node && toggleBtnRef.current.contains(e.target)) {
-        return;
-      }
-      if (cancelled || userMutedRef.current || isPlayingRef.current) {
-        removeListeners();
-        return;
-      }
-      startPlayback(false).then((started) => {
-        if (started) removeListeners();
-      });
-    };
 
-    const removeListeners = () => {
+    const removeInteractionListeners = () => {
       window.removeEventListener('pointerdown', onFirstInteraction, true);
       window.removeEventListener('keydown', onFirstInteraction, true);
     };
 
-    // Preload custom song quietly & try soft autoplay right away
-    startPlayback(true).then((started) => {
-      if (!started && !cancelled && !userMutedRef.current) {
+    const onFirstInteraction = (e: Event) => {
+      if (
+        toggleBtnRef.current &&
+        e.target instanceof Node &&
+        toggleBtnRef.current.contains(e.target)
+      ) {
+        return;
+      }
+      if (cancelled || userMutedRef.current || isPlayingRef.current) {
+        removeInteractionListeners();
+        return;
+      }
+      // Call play synchronously inside user gesture if audio is already loaded
+      if (htmlAudioRef.current?.src) {
+        playPreloadedAudio().then((started) => {
+          if (started) removeInteractionListeners();
+        });
+      }
+    };
+
+    const prepareAndAutoStart = async () => {
+      if (loadedMusicUrlRef.current !== normalizedMusicUrl) {
+        stopMusic();
+        setMusicLoading(true);
+        try {
+          const playableSrc = isUploadedAudioUrl(normalizedMusicUrl)
+            ? await fetchSiteMusicBlobUrl(normalizedMusicUrl)
+            : normalizedMusicUrl;
+
+          if (cancelled) return;
+
+          if (!htmlAudioRef.current) {
+            const audio = new Audio();
+            audio.loop = true;
+            audio.preload = 'auto';
+            htmlAudioRef.current = audio;
+          }
+
+          htmlAudioRef.current.src = playableSrc;
+          htmlAudioRef.current.load();
+          loadedMusicUrlRef.current = normalizedMusicUrl;
+        } catch {
+          // If song fails to load, stay silent rather than playing old synth
+          return;
+        } finally {
+          if (!cancelled) setMusicLoading(false);
+        }
+      }
+
+      if (cancelled || userMutedRef.current) return;
+
+      // Try soft immediate autoplay right after preload
+      const started = await playPreloadedAudio();
+      if (!started && !cancelled && !userMutedRef.current && pendingAutoStartRef.current) {
         window.addEventListener('pointerdown', onFirstInteraction, true);
         window.addEventListener('keydown', onFirstInteraction, true);
       }
-    });
+    };
+
+    prepareAndAutoStart();
 
     return () => {
       cancelled = true;
-      removeListeners();
+      removeInteractionListeners();
     };
-  }, [musicUrl, startPlayback, stopAllMusic]);
+  }, [hasCustomSong, normalizedMusicUrl, playPreloadedAudio, stopMusic]);
 
   useEffect(() => {
     return () => {
       clearFadeTimer();
-      if (melodyTimerRef.current !== null) {
-        window.clearTimeout(melodyTimerRef.current);
-      }
       if (htmlAudioRef.current) {
         htmlAudioRef.current.pause();
         htmlAudioRef.current.src = '';
       }
-      if (audioCtxRef.current) {
-        audioCtxRef.current.close().catch(() => {});
-      }
     };
-  }, []);
+  }, [clearFadeTimer]);
 
-  const toggleMusic = () => {
-    if (musicLoading) return;
+  const toggleMusic = async () => {
+    if (musicLoading || !hasCustomSong) return;
+
     if (musicPlaying) {
       userMutedRef.current = true;
-      stopAllMusic();
-    } else {
-      userMutedRef.current = false;
-      startPlayback(false);
+      pendingAutoStartRef.current = false;
+      stopMusic();
+      return;
+    }
+
+    userMutedRef.current = false;
+
+    // Play synchronously if preloaded
+    if (htmlAudioRef.current?.src) {
+      await playPreloadedAudio();
+      return;
+    }
+
+    // Fallback load if user clicked button before preload finished
+    setMusicLoading(true);
+    try {
+      const playableSrc = isUploadedAudioUrl(normalizedMusicUrl)
+        ? await fetchSiteMusicBlobUrl(normalizedMusicUrl)
+        : normalizedMusicUrl;
+      if (!htmlAudioRef.current) {
+        const audio = new Audio();
+        audio.loop = true;
+        audio.preload = 'auto';
+        htmlAudioRef.current = audio;
+      }
+      htmlAudioRef.current.src = playableSrc;
+      loadedMusicUrlRef.current = normalizedMusicUrl;
+      await playPreloadedAudio();
+    } catch {
+      // stay silent
+    } finally {
+      setMusicLoading(false);
     }
   };
 
@@ -560,34 +478,34 @@ export function MagicEffects({ lang, reducedMotion, musicUrl }: MagicEffectsProp
         />
       )}
 
-      {/* Clearly Visible Glowing Sound Control Button (bottom-left) */}
-      <button
-        ref={toggleBtnRef}
-        type="button"
-        onClick={toggleMusic}
-        disabled={musicLoading}
-        aria-pressed={musicPlaying}
-        aria-label={musicLoading ? labelLoading : musicPlaying ? labelOff : labelOn}
-        title={musicLoading ? labelLoading : musicPlaying ? labelOff : labelOn}
-        className={`fixed bottom-5 left-4 sm:left-5 z-40 inline-flex items-center gap-2 min-h-[46px] px-3.5 sm:px-4 py-2.5 rounded-2xl border-2 backdrop-blur-md text-xs sm:text-sm font-extrabold transition-all active:translate-y-0.5 ${
-          musicPlaying
-            ? 'bg-[#1a2c56]/92 border-[#ffd56b] text-[#fff6dc] shadow-[0_0_24px_rgba(255,213,107,0.55),0_6px_18px_rgba(4,10,24,0.55)] ring-2 ring-[#ffd56b]/35'
-            : 'bg-[#0e1c40]/92 hover:bg-[#152857]/95 border-[#f4c86a]/65 text-[#ffd56b] shadow-[0_0_18px_rgba(244,200,106,0.35),0_6px_18px_rgba(4,10,24,0.5)]'
-        }`}
-      >
-        {musicLoading ? (
-          <Loader2 className="w-4 h-4 shrink-0 text-[#ffd56b] animate-spin" />
-        ) : musicPlaying ? (
-          <Volume2 className="w-4 h-4 shrink-0 text-[#ffd56b] animate-pulse" />
-        ) : hasCustomSong ? (
-          <Music className="w-4 h-4 shrink-0 text-[#ffd56b]" />
-        ) : (
-          <VolumeX className="w-4 h-4 shrink-0 text-[#ffd56b]" />
-        )}
-        <span className="whitespace-nowrap">
-          {musicLoading ? labelLoading : musicPlaying ? labelOff : labelOn}
-        </span>
-      </button>
+      {/* Clearly Visible Glowing Sound Control Button (bottom-left) — shown for the custom holiday song */}
+      {hasCustomSong && (
+        <button
+          ref={toggleBtnRef}
+          type="button"
+          onClick={toggleMusic}
+          disabled={musicLoading}
+          aria-pressed={musicPlaying}
+          aria-label={musicLoading ? labelLoading : musicPlaying ? labelOff : labelOn}
+          title={musicLoading ? labelLoading : musicPlaying ? labelOff : labelOn}
+          className={`fixed bottom-5 left-4 sm:left-5 z-40 inline-flex items-center gap-2 min-h-[46px] px-3.5 sm:px-4 py-2.5 rounded-2xl border-2 backdrop-blur-md text-xs sm:text-sm font-extrabold transition-all active:translate-y-0.5 ${
+            musicPlaying
+              ? 'bg-[#1a2c56]/92 border-[#ffd56b] text-[#fff6dc] shadow-[0_0_24px_rgba(255,213,107,0.55),0_6px_18px_rgba(4,10,24,0.55)] ring-2 ring-[#ffd56b]/35'
+              : 'bg-[#0e1c40]/92 hover:bg-[#152857]/95 border-[#f4c86a]/65 text-[#ffd56b] shadow-[0_0_18px_rgba(244,200,106,0.35),0_6px_18px_rgba(4,10,24,0.5)]'
+          }`}
+        >
+          {musicLoading ? (
+            <Loader2 className="w-4 h-4 shrink-0 text-[#ffd56b] animate-spin" />
+          ) : musicPlaying ? (
+            <Volume2 className="w-4 h-4 shrink-0 text-[#ffd56b] animate-pulse" />
+          ) : (
+            <Music className="w-4 h-4 shrink-0 text-[#ffd56b]" />
+          )}
+          <span className="whitespace-nowrap">
+            {musicLoading ? labelLoading : musicPlaying ? labelOff : labelOn}
+          </span>
+        </button>
+      )}
     </>
   );
 }

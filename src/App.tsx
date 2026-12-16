@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { AdminPanel, type AdminTab } from './components/AdminPanel';
+import { AmbientTreeBackdrop } from './components/AmbientTreeBackdrop';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { parsePayHash, PaymentPage, type ParsedPayLink } from './components/PaymentPage';
 import { Storefront } from './components/Storefront';
@@ -142,6 +143,7 @@ export default function App() {
 
   return (
     <ErrorBoundary>
+      {view !== 'admin' && <AmbientTreeBackdrop />}
       {view === 'admin' ? (
         <AdminPanel
           lang={lang}
@@ -154,8 +156,8 @@ export default function App() {
           onCatalogChanged={refreshPublicCatalog}
         />
       ) : !catalogReady ? (
-        <div className="min-h-screen bg-[#070f24] text-[#f8fafc] flex flex-col items-center justify-center p-6 text-center">
-          <div className="w-16 h-16 rounded-2xl bg-[#122247] border border-[#f4c86a]/40 flex items-center justify-center mb-4 shadow-[0_0_32px_rgba(244,200,106,0.22)] animate-pulse">
+        <div className="relative z-[5] min-h-screen text-[#f8fafc] flex flex-col items-center justify-center p-6 text-center">
+          <div className="w-16 h-16 rounded-2xl bg-[#122247]/90 border border-[#f4c86a]/45 flex items-center justify-center mb-4 shadow-[0_0_32px_rgba(244,200,106,0.28)] animate-pulse backdrop-blur-sm">
             <svg viewBox="0 0 64 64" className="w-10 h-10" aria-hidden="true">
               <rect x="8" y="16" width="48" height="32" rx="6" fill="#f6e7c8" stroke="#e5a93c" strokeWidth="2.5" />
               <path d="M10 18l22 16 22-16" fill="none" stroke="#d98e2b" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
