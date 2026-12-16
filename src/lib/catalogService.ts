@@ -32,41 +32,55 @@ export async function fetchPublicCatalog(): Promise<{
   heroes: HeroItem[];
   isSeededInDb: boolean;
 }> {
-  let settings: SiteSettings = { ...DEFAULT_SETTINGS };
-  let isSeededInDb = false;
-
-  try {
-    const snap = await getDoc(doc(db, 'settings', 'site'));
-    if (snap.exists()) {
-      const data = snap.data() as Partial<SiteSettings>;
-      settings = { ...DEFAULT_SETTINGS, ...data };
-      isSeededInDb = Boolean(data.catalogSeeded);
+  const settingsPromise = (async () => {
+    let settings: SiteSettings = { ...DEFAULT_SETTINGS };
+    let isSeededInDb = false;
+    try {
+      const snap = await getDoc(doc(db, 'settings', 'site'));
+      if (snap.exists()) {
+        const data = snap.data() as Partial<SiteSettings>;
+        settings = { ...DEFAULT_SETTINGS, ...data };
+        isSeededInDb = Boolean(data.catalogSeeded);
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, 'settings/site');
     }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, 'settings/site');
-  }
+    return { settings, isSeededInDb };
+  })();
 
-  let scenarios: ScenarioItem[] = [];
-  try {
-    const q = query(collection(db, 'scenarios'), where('active', '==', true), limit(50));
-    const snap = await getDocs(q);
-    scenarios = snap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<ScenarioItem, 'id'>) }))
-      .sort((a, b) => a.sortOrder - b.sortOrder);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'scenarios');
-  }
+  const scenariosPromise = (async () => {
+    let scenarios: ScenarioItem[] = [];
+    try {
+      const q = query(collection(db, 'scenarios'), where('active', '==', true), limit(50));
+      const snap = await getDocs(q);
+      scenarios = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<ScenarioItem, 'id'>) }))
+        .sort((a, b) => a.sortOrder - b.sortOrder);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'scenarios');
+    }
+    return scenarios;
+  })();
 
-  let heroes: HeroItem[] = [];
-  try {
-    const q = query(collection(db, 'heroes'), where('active', '==', true), limit(100));
-    const snap = await getDocs(q);
-    heroes = snap.docs
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<HeroItem, 'id'>) }))
-      .sort((a, b) => a.sortOrder - b.sortOrder);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'heroes');
-  }
+  const heroesPromise = (async () => {
+    let heroes: HeroItem[] = [];
+    try {
+      const q = query(collection(db, 'heroes'), where('active', '==', true), limit(100));
+      const snap = await getDocs(q);
+      heroes = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<HeroItem, 'id'>) }))
+        .sort((a, b) => a.sortOrder - b.sortOrder);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'heroes');
+    }
+    return heroes;
+  })();
+
+  const [{ settings, isSeededInDb }, scenarios, heroes] = await Promise.all([
+    settingsPromise,
+    scenariosPromise,
+    heroesPromise,
+  ]);
 
   // Fallback to defaults if admin has not seeded Firestore catalog yet
   return {
