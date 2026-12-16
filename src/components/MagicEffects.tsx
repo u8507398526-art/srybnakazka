@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, Music, Volume2, VolumeX } from 'lucide-react';
 import { fetchSiteMusicBlobUrl, isUploadedAudioUrl } from '../lib/catalogService';
 import type { Lang } from '../types';
@@ -50,6 +50,10 @@ const MUSIC_BOX_NOTES: [number, number][] = [
   [783.99, 1], [783.99, 1], [698.46, 1], [587.33, 1], [523.25, 3.5], [0, 1.5],
 ];
 
+// Soft, barely-audible cozy target volume so visitors are never startled
+const SOFT_SONG_TARGET_VOLUME = 0.16;
+const SOFT_SYNTH_TARGET_GAIN = 0.1;
+
 function drawFourPointStar(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -86,8 +90,14 @@ function isSafeExternalAudioUrl(url?: string): boolean {
 
 export function MagicEffects({ lang, reducedMotion, musicUrl }: MagicEffectsProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const toggleBtnRef = useRef<HTMLButtonElement | null>(null);
   const [musicPlaying, setMusicPlaying] = useState(false);
   const [musicLoading, setMusicLoading] = useState(false);
+
+  // Track whether user explicitly muted audio so auto-start never overrides their choice
+  const userMutedRef = useRef(false);
+  const isPlayingRef = useRef(false);
+  const isStartingRef = useRef(false);
 
   // Built-in Web Audio fallback refs
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -95,9 +105,10 @@ export function MagicEffects({ lang, reducedMotion, musicUrl }: MagicEffectsProp
   const melodyTimerRef = useRef<number | null>(null);
   const noteIdxRef = useRef(0);
 
-  // Custom uploaded/linked song player ref
+  // Custom uploaded/linked song player refs
   const htmlAudioRef = useRef<HTMLAudioElement | null>(null);
   const activeCustomSrcRef = useRef<string>('');
+  const fadeIntervalRef = useRef<number | null>(null);
 
   const hasCustomSong = Boolean(
     musicUrl && (isUploadedAudioUrl(musicUrl) || isSafeExternalAudioUrl(musicUrl)),
@@ -262,8 +273,35 @@ export function MagicEffects({ lang, reducedMotion, musicUrl }: MagicEffectsProp
     };
   }, [reducedMotion]);
 
-  // 2. Audio controls (Custom uploaded song OR built-in gentle music box)
-  const stopSynthMusic = () => {
+  // 2. Soft fade-in helper for HTML5 audio (starts barely audible, fades gently to 16%)
+  const clearFadeTimer = () => {
+    if (fadeIntervalRef.current !== null) {
+      window.clearInterval(fadeIntervalRef.current);
+      fadeIntervalRef.current = null;
+    }
+  };
+
+  const fadeInHtmlAudio = (audio: HTMLAudioElement) => {
+    clearFadeTimer();
+    audio.volume = 0.01;
+    const stepMs = 80;
+    const totalSteps = 22; // ~1.75 seconds gentle fade-in
+    let step = 0;
+    fadeIntervalRef.current = window.setInterval(() => {
+      step += 1;
+      const nextVol = Math.min(SOFT_SONG_TARGET_VOLUME, (step / totalSteps) * SOFT_SONG_TARGET_VOLUME);
+      try {
+        audio.volume = nextVol;
+      } catch {
+        // iOS Safari ignores programmatic volume changes safely
+      }
+      if (step >= totalSteps) {
+        clearFadeTimer();
+      }
+    }, stepMs);
+  };
+
+  const stopSynthMusic = useCallback(() => {
     if (melodyTimerRef.current !== null) {
       window.clearTimeout(melodyTimerRef.current);
       melodyTimerRef.current = null;
@@ -277,27 +315,19 @@ export function MagicEffects({ lang, reducedMotion, musicUrl }: MagicEffectsProp
         // ignore teardown error
       }
     }
-  };
+  }, []);
 
-  const stopAllMusic = () => {
+  const stopAllMusic = useCallback(() => {
+    clearFadeTimer();
     stopSynthMusic();
     if (htmlAudioRef.current) {
       htmlAudioRef.current.pause();
     }
+    isPlayingRef.current = false;
+    isStartingRef.current = false;
     setMusicPlaying(false);
     setMusicLoading(false);
-  };
-
-  // If admin changes musicUrl while playing, stop cleanly so next click loads the new song
-  useEffect(() => {
-    if (activeCustomSrcRef.current && activeCustomSrcRef.current !== (musicUrl || '')) {
-      stopAllMusic();
-      activeCustomSrcRef.current = '';
-      if (htmlAudioRef.current) {
-        htmlAudioRef.current.src = '';
-      }
-    }
-  }, [musicUrl]);
+  }, [stopSynthMusic]);
 
   const playChimeNote = (ctx: AudioContext, destination: AudioNode, freq: number, durSec: number) => {
     if (freq <= 0) return;
@@ -317,7 +347,7 @@ export function MagicEffects({ lang, reducedMotion, musicUrl }: MagicEffectsProp
     harmonicGain.gain.setValueAtTime(0.14, now);
 
     noteGain.gain.setValueAtTime(0.0001, now);
-    noteGain.gain.exponentialRampToValueAtTime(0.24, now + 0.018);
+    noteGain.gain.exponentialRampToValueAtTime(0.2, now + 0.02);
     noteGain.gain.exponentialRampToValueAtTime(0.0001, now + Math.max(0.55, durSec * 1.45));
 
     osc1.connect(noteGain);
@@ -332,17 +362,17 @@ export function MagicEffects({ lang, reducedMotion, musicUrl }: MagicEffectsProp
     osc2.stop(stopAt);
   };
 
-  const startSynthMusic = async () => {
+  const startSynthMusic = useCallback(async (silentAttempt = false): Promise<boolean> => {
     try {
       const AudioCtxCtor =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtxCtor) return;
+      if (!AudioCtxCtor) return false;
 
       if (!audioCtxRef.current) {
         const ctx = new AudioCtxCtor();
         const master = ctx.createGain();
-        master.gain.value = 0.22;
+        master.gain.value = 0.001;
         master.connect(ctx.destination);
         audioCtxRef.current = ctx;
         masterGainRef.current = master;
@@ -350,18 +380,26 @@ export function MagicEffects({ lang, reducedMotion, musicUrl }: MagicEffectsProp
 
       const ctx = audioCtxRef.current;
       const master = masterGainRef.current;
-      if (!ctx || !master) return;
+      if (!ctx || !master) return false;
 
       if (ctx.state === 'suspended') {
+        if (silentAttempt) return false;
         await ctx.resume();
       }
+      if (ctx.state !== 'running') return false;
+
+      if (userMutedRef.current) return false;
 
       master.gain.cancelScheduledValues(ctx.currentTime);
-      master.gain.setTargetAtTime(0.22, ctx.currentTime, 0.08);
+      master.gain.setValueAtTime(0.001, ctx.currentTime);
+      master.gain.exponentialRampToValueAtTime(SOFT_SYNTH_TARGET_GAIN, ctx.currentTime + 1.4);
+
+      isPlayingRef.current = true;
       setMusicPlaying(true);
 
-      const beatMs = 370;
+      const beatMs = 390;
       const scheduleNext = () => {
+        if (!isPlayingRef.current || userMutedRef.current) return;
         const [freq, beats] = MUSIC_BOX_NOTES[noteIdxRef.current % MUSIC_BOX_NOTES.length];
         noteIdxRef.current = (noteIdxRef.current + 1) % MUSIC_BOX_NOTES.length;
         const durMs = beats * beatMs;
@@ -370,49 +408,120 @@ export function MagicEffects({ lang, reducedMotion, musicUrl }: MagicEffectsProp
       };
 
       scheduleNext();
+      return true;
     } catch {
-      setMusicPlaying(false);
+      return false;
     }
-  };
+  }, []);
 
-  const startCustomSong = async () => {
-    if (!musicUrl) {
-      await startSynthMusic();
-      return;
+  const startPlayback = useCallback(
+    async (silentAttempt = false): Promise<boolean> => {
+      if (isPlayingRef.current || isStartingRef.current || userMutedRef.current) {
+        return isPlayingRef.current;
+      }
+      isStartingRef.current = true;
+
+      try {
+        if (!hasCustomSong || !musicUrl) {
+          return await startSynthMusic(silentAttempt);
+        }
+
+        if (!silentAttempt) setMusicLoading(true);
+        let playableSrc = musicUrl.trim();
+        if (isUploadedAudioUrl(playableSrc)) {
+          playableSrc = await fetchSiteMusicBlobUrl(playableSrc);
+        }
+
+        if (userMutedRef.current) return false;
+
+        if (!htmlAudioRef.current) {
+          const audio = new Audio();
+          audio.loop = true;
+          audio.preload = 'auto';
+          htmlAudioRef.current = audio;
+        }
+
+        const audio = htmlAudioRef.current;
+        if (activeCustomSrcRef.current !== musicUrl || !audio.src) {
+          audio.src = playableSrc;
+          activeCustomSrcRef.current = musicUrl;
+        }
+
+        audio.volume = 0.01;
+        await audio.play();
+
+        if (userMutedRef.current) {
+          audio.pause();
+          return false;
+        }
+
+        fadeInHtmlAudio(audio);
+        isPlayingRef.current = true;
+        setMusicPlaying(true);
+        return true;
+      } catch {
+        // Browser blocked autoplay without user gesture, or audio failed to load
+        if (!silentAttempt) {
+          return await startSynthMusic(false);
+        }
+        return false;
+      } finally {
+        isStartingRef.current = false;
+        setMusicLoading(false);
+      }
+    },
+    [hasCustomSong, musicUrl, startSynthMusic],
+  );
+
+  // 3. Gently auto-start on load (and if browser blocks autoplay until first gesture, start softly on first tap/click!)
+  useEffect(() => {
+    if (activeCustomSrcRef.current && activeCustomSrcRef.current !== (musicUrl || '')) {
+      stopAllMusic();
+      activeCustomSrcRef.current = '';
+      if (htmlAudioRef.current) {
+        htmlAudioRef.current.src = '';
+      }
     }
 
-    setMusicLoading(true);
-    try {
-      let playableSrc = musicUrl.trim();
-      if (isUploadedAudioUrl(playableSrc)) {
-        playableSrc = await fetchSiteMusicBlobUrl(playableSrc);
-      }
+    if (userMutedRef.current) return;
 
-      if (!htmlAudioRef.current) {
-        const audio = new Audio();
-        audio.loop = true;
-        audio.volume = 0.45;
-        htmlAudioRef.current = audio;
+    let cancelled = false;
+    const onFirstInteraction = (e: Event) => {
+      // If user clicked the mute/unmute button directly, let toggleMusic handle it
+      if (toggleBtnRef.current && e.target instanceof Node && toggleBtnRef.current.contains(e.target)) {
+        return;
       }
-
-      const audio = htmlAudioRef.current;
-      if (activeCustomSrcRef.current !== musicUrl || !audio.src) {
-        audio.src = playableSrc;
-        activeCustomSrcRef.current = musicUrl;
+      if (cancelled || userMutedRef.current || isPlayingRef.current) {
+        removeListeners();
+        return;
       }
+      startPlayback(false).then((started) => {
+        if (started) removeListeners();
+      });
+    };
 
-      await audio.play();
-      setMusicPlaying(true);
-    } catch {
-      // Fallback to built-in music box if uploaded audio cannot be played
-      await startSynthMusic();
-    } finally {
-      setMusicLoading(false);
-    }
-  };
+    const removeListeners = () => {
+      window.removeEventListener('pointerdown', onFirstInteraction, true);
+      window.removeEventListener('keydown', onFirstInteraction, true);
+    };
+
+    // Preload custom song quietly & try soft autoplay right away
+    startPlayback(true).then((started) => {
+      if (!started && !cancelled && !userMutedRef.current) {
+        window.addEventListener('pointerdown', onFirstInteraction, true);
+        window.addEventListener('keydown', onFirstInteraction, true);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      removeListeners();
+    };
+  }, [musicUrl, startPlayback, stopAllMusic]);
 
   useEffect(() => {
     return () => {
+      clearFadeTimer();
       if (melodyTimerRef.current !== null) {
         window.clearTimeout(melodyTimerRef.current);
       }
@@ -429,17 +538,17 @@ export function MagicEffects({ lang, reducedMotion, musicUrl }: MagicEffectsProp
   const toggleMusic = () => {
     if (musicLoading) return;
     if (musicPlaying) {
+      userMutedRef.current = true;
       stopAllMusic();
-    } else if (hasCustomSong) {
-      startCustomSong();
     } else {
-      startSynthMusic();
+      userMutedRef.current = false;
+      startPlayback(false);
     }
   };
 
-  const labelOn = lang === 'ru' ? 'Сказочная мелодия' : 'Казкова мелодія';
+  const labelOn = lang === 'ru' ? 'Включить мелодию' : 'Увімкнути мелодію';
   const labelOff = lang === 'ru' ? 'Выключить звук' : 'Вимкнути звук';
-  const labelLoading = lang === 'ru' ? 'Загружаем песню…' : 'Завантажуємо пісню…';
+  const labelLoading = lang === 'ru' ? 'Загружаем…' : 'Завантажуємо…';
 
   return (
     <>
@@ -451,18 +560,19 @@ export function MagicEffects({ lang, reducedMotion, musicUrl }: MagicEffectsProp
         />
       )}
 
-      {/* Discreet bottom-left Holiday Music / Custom Song Toggle */}
+      {/* Clearly Visible Glowing Sound Control Button (bottom-left) */}
       <button
+        ref={toggleBtnRef}
         type="button"
         onClick={toggleMusic}
         disabled={musicLoading}
         aria-pressed={musicPlaying}
         aria-label={musicLoading ? labelLoading : musicPlaying ? labelOff : labelOn}
         title={musicLoading ? labelLoading : musicPlaying ? labelOff : labelOn}
-        className={`fixed bottom-5 left-5 z-40 inline-flex items-center gap-2 min-h-[46px] px-3.5 sm:px-4 py-2.5 rounded-2xl border backdrop-blur-md text-xs sm:text-sm font-bold transition-all active:translate-y-0.5 ${
+        className={`fixed bottom-5 left-4 sm:left-5 z-40 inline-flex items-center gap-2 min-h-[46px] px-3.5 sm:px-4 py-2.5 rounded-2xl border-2 backdrop-blur-md text-xs sm:text-sm font-extrabold transition-all active:translate-y-0.5 ${
           musicPlaying
-            ? 'bg-[#f4c86a]/20 border-[#ffd56b]/70 text-[#ffd56b] shadow-[0_8px_24px_rgba(244,200,106,0.28)]'
-            : 'bg-[#0c1938]/85 hover:bg-[#132550]/90 border-[#f4c86a]/30 text-[#d5e0f4] hover:text-[#ffd56b] shadow-[0_8px_24px_rgba(4,10,24,0.45)]'
+            ? 'bg-[#1a2c56]/92 border-[#ffd56b] text-[#fff6dc] shadow-[0_0_24px_rgba(255,213,107,0.55),0_6px_18px_rgba(4,10,24,0.55)] ring-2 ring-[#ffd56b]/35'
+            : 'bg-[#0e1c40]/92 hover:bg-[#152857]/95 border-[#f4c86a]/65 text-[#ffd56b] shadow-[0_0_18px_rgba(244,200,106,0.35),0_6px_18px_rgba(4,10,24,0.5)]'
         }`}
       >
         {musicLoading ? (
@@ -472,9 +582,9 @@ export function MagicEffects({ lang, reducedMotion, musicUrl }: MagicEffectsProp
         ) : hasCustomSong ? (
           <Music className="w-4 h-4 shrink-0 text-[#ffd56b]" />
         ) : (
-          <VolumeX className="w-4 h-4 shrink-0 text-[#9eb2d4]" />
+          <VolumeX className="w-4 h-4 shrink-0 text-[#ffd56b]" />
         )}
-        <span className="hidden sm:inline whitespace-nowrap">
+        <span className="whitespace-nowrap">
           {musicLoading ? labelLoading : musicPlaying ? labelOff : labelOn}
         </span>
       </button>
