@@ -926,8 +926,8 @@ export function AdminPanel({
         return {
           code,
           message: isRu
-            ? `Домен «${host}» не авторизован в Firebase (проект weighty-carver-nc9s2). Проверьте точность написания домена (без https:// и слэша) в Firebase Console → Authentication → Settings → Authorized domains.`
-            : `Домен «${host}» не авторизовано у Firebase (проєкт weighty-carver-nc9s2). Перевірте точність написання домену (без https:// і слеша) у Firebase Console → Authentication → Settings → Authorized domains.`,
+            ? `Домен «${host}» не авторизован в Firebase (проект srybnakazka). Проверьте точность написания домена (без https:// и слэша) в Firebase Console → Authentication → Settings → Authorized domains.`
+            : `Домен «${host}» не авторизовано у Firebase (проєкт srybnakazka). Перевірте точність написання домену (без https:// і слеша) у Firebase Console → Authentication → Settings → Authorized domains.`,
         };
       }
       if (code === 'auth/popup-closed-by-user') {

@@ -10,7 +10,7 @@ import { fetchPublicCatalog } from './lib/catalogService';
 import { auth } from './lib/firebase';
 import type { HeroItem, Lang, ScenarioItem, SiteSettings } from './types';
 
-const CATALOG_CACHE_KEY = 'sribna_kazka_live_catalog_v1';
+const CATALOG_CACHE_KEY = 'sribna_kazka_live_catalog_v2';
 const CATALOG_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes to conserve Firestore daily reads
 
 interface CachedCatalog {

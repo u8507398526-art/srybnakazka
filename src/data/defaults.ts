@@ -1,7 +1,7 @@
 import type { HeroItem, Lang, OrderStatus, ScenarioItem, SiteSettings } from '../types';
 
 export const DEFAULT_SETTINGS: SiteSettings = {
-  baseScenarioPrice: 500,
+  baseScenarioPrice: 400,
   extraHeroPrice: 100,
   baseScenarioPricePln: 0,
   extraHeroPricePln: 0,
